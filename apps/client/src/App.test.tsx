@@ -924,7 +924,7 @@ describe('fixed after review', () => {
     await user.click(screen.getByRole('button', { name: 'Report a bug' }))
     const sent = within(screen.getByRole('dialog', { name: 'Report a bug' })).getAllByRole('listitem').map((l) => l.textContent)
     expect(sent).toContain('the checks under Connection')
-    expect(sent).toContain('how many play and their ping, not their IP addresses')
+    expect(sent).toContain('how many play, their ping and IP addresses')
     expect(sent.some((l) => /activity/.test(l ?? ''))).toBe(true)
     expect(sent.some((l) => /^Boost’s log/.test(l ?? ''))).toBe(true)
     unmount()

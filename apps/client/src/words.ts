@@ -421,7 +421,7 @@ export function reportContents(boost: boolean): string[] {
     'the host app’s log, settings and activity',
     'the checks under Connection',
     'your games, their addresses and your connection, with your IP address',
-    'how many play and their ping, not their IP addresses',
+    'how many play, their ping and IP addresses',
     'this computer’s name, its system and your account',
     ...(boost ? ['Boost’s log: the games you joined through us'] : []),
   ]

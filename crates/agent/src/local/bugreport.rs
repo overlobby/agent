@@ -3,9 +3,8 @@
 //! (`POST /agent/v1/bug-reports`). Only ever
 //! sent when they press the button.
 //!
-//! IP addresses stay in, players' too where the log names them (at debug
-//! level): without them a connection problem cannot be followed. The dialog
-//! says so. Only the name of the user's folder is taken out.
+//! IP addresses stay in, players' too: without them a connection problem
+//! cannot be followed. The dialog says so. Only the name of the user's folder is taken out.
 //!
 //! The API takes at most 1 MiB, so every part is bounded and the whole is
 //! measured once built: what is over comes out of the logs, oldest lines

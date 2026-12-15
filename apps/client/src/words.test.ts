@@ -86,11 +86,11 @@ describe('words', () => {
     }
   })
 
-  it('says a bug report holds no players’ IP addresses, and Boost’s log only on a PC with Boost', () => {
+  it('says a bug report holds players’ IP addresses, and Boost’s log only on a PC with Boost', () => {
     for (const boost of [false, true]) {
       const all = reportContents(boost).join('\n')
       expect(all).not.toMatch(BANNED)
-      expect(all).toMatch(/not their IP addresses/)
+      expect(all).toMatch(/their ping and IP addresses/)
       expect(all.includes('Boost')).toBe(boost)
     }
   })
