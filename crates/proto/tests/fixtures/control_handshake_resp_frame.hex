@@ -1,0 +1,4 @@
+# HandshakeResp framing, sender_index 0xdeadbeef, noise = 04 05
+# 35 bytes
+0104000000000000000000000000000000000000000000000000000002deadbe
+ef0405

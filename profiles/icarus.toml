@@ -1,0 +1,20 @@
+# Icarus.
+# Only the port that lets players find the server. Steam carries the game itself, so its own port (17777) stays out.
+schema = 1
+id = "icarus"
+name = "Icarus"
+revision = 3
+sources = [
+    "https://github.com/RocketWerkz/IcarusDedicatedServer/wiki/Server-Setup",
+    "https://steamcommunity.com/discussions/forum/10/3074244288345957550",
+    "hostnames: players add the server to Steam's favorites, which keep only the IP, says the player report above",
+    "ports read in the pages above and in one more third-party guide, December 2026; not tried with the real game",
+]
+
+[join]
+address = "ip-port"
+
+[[ports]]
+name = "query"
+port = 27015
+transport = "udp"

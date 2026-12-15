@@ -1,0 +1,10 @@
+[Unit]
+Description=overlobby updates, asked for in the app
+
+[Path]
+# Each request has an id of its own, so a new one is a change. The updater
+# never removes the file (it is in the agent's folder), so not PathExists=.
+PathChanged=/var/lib/overlobby/update-now
+
+[Install]
+WantedBy=paths.target

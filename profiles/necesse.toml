@@ -1,0 +1,15 @@
+# Necesse.
+schema = 1
+id = "necesse"
+name = "Necesse"
+revision = 2
+sources = [
+    "https://necessewiki.com/Multiplayer",
+    "https://necessewiki.com/Multiplayer-Linux",
+    "ports read in the pages above, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 14159
+transport = "udp"

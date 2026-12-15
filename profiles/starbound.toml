@@ -1,0 +1,21 @@
+# Starbound.
+# RCON (TCP 21026) is an admin port and is never part of a profile.
+schema = 1
+id = "starbound"
+name = "Starbound"
+revision = 3
+sources = [
+    "https://github.com/OpenStarbound/OpenStarbound/blob/main/source/game/StarNetPacketSocket.cpp",
+    "https://starbounder.org/Guide:Setting_Up_Multiplayer",
+    "https://starbounder.org/Guide:LinuxServerSetup",
+    "https://linuxgsm.com/servers/sbserver/",
+    "https://github.com/GameServerManagers/Game-Server-Configs/blob/main/sb/starbound_server.config",
+    "ports read in the pages above, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 21025
+transport = "tcp"
+validation = "starbound"
+probe = "tcp-connect"

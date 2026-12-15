@@ -1,0 +1,10 @@
+# Context is the repo root: the Cargo workspace, and the built local app when
+# there is one.
+*
+!Cargo.toml
+!Cargo.lock
+!crates/
+!profiles/
+!apps/client/dist/
+**/target
+**/node_modules

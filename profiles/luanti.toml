@@ -1,0 +1,20 @@
+# Luanti.
+# Formerly Minetest.
+schema = 1
+id = "luanti"
+name = "Luanti"
+revision = 2
+sources = [
+    "https://docs.luanti.org/for-server-hosts/setup/",
+    "https://docs.luanti.org/for-server-hosts/setup/linux/",
+    "https://docs.luanti.org/for-server-hosts/setup/containers/",
+    "https://docs.luanti.org/for-server-hosts/backup-solutions/",
+    "https://docs.luanti.org/for-players/servers/",
+    "https://github.com/luanti-org/luanti/blob/master/minetest.conf.example",
+    "ports read in the pages above, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 30000
+transport = "udp"

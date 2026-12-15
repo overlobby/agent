@@ -1,0 +1,25 @@
+# /data/agent.toml for the container (crates/agent/README.md, "Config file").
+# One game server at its usual port needs no file: OVERLOBBY_GAME_HOST does it.
+# Mount this with `- ./agent.toml:/data/agent.toml:ro`.
+# Unknown keys are an error.
+log_level = "info"
+
+[api]
+# The control plane (claim flow).
+url = "https://api.example.com"
+
+# The signed PoP list. Ours and its key are built in. For another network, copy
+# its list into the volume, e.g.
+#   docker compose cp published.signed overlobby:/data/poplist.signed
+# and uncomment:
+# [poplist]
+# file = "/data/poplist.signed"
+# # The .pub of the PoP-list signing key (`overlobby-admin poplist keygen`).
+# trusted_keys = ["<base64 Ed25519 public key>"]
+# # Refreshed from here later (the static copy next to the share page).
+# mirrors = ["https://share.example.net/poplist.signed"]
+
+# One block per tunnel on another port or in another container:
+# [[tunnel]]
+# id = "1234"
+# local = "game:25565"       # the service name

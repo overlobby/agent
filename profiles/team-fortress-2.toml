@@ -1,0 +1,16 @@
+# Team Fortress 2.
+# RCON is TCP on the same number: an admin port, never part of a profile.
+schema = 1
+id = "team-fortress-2"
+name = "Team Fortress 2"
+revision = 2
+sources = [
+    "https://wiki.teamfortress.com/wiki/Linux_dedicated_server",
+    "https://github.com/CM2Walki/TF2",
+    "ports read in the pages above, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 27015
+transport = "udp"

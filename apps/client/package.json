@@ -1,0 +1,39 @@
+{
+  "name": "@overlobby/client",
+  "private": true,
+  "license": "MIT OR Apache-2.0",
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b --noEmit && vite build && node scripts/check-dist.mjs",
+    "typecheck": "tsc -b --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "mock": "node mock/server.ts",
+    "test:browser": "vite build && node scripts/check-dist.mjs && playwright test --project=screens",
+    "test:agent": "vite build && node scripts/check-dist.mjs && node browser/build-agent.ts && playwright test --project=agent"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
+    "circle-flags": "^2.8.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.4"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.0",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^31.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

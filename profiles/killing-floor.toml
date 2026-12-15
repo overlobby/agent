@@ -1,0 +1,17 @@
+# Killing Floor.
+# The first Killing Floor. The second port answers queries. The web admin (TCP 8075) is never part of a profile.
+schema = 1
+id = "killing-floor"
+name = "Killing Floor"
+revision = 2
+sources = [
+    "https://linuxgsm.com/servers/kfserver/",
+    "https://github.com/GameServerManagers/LinuxGSM/blob/master/lgsm/config-default/config-lgsm/kfserver/_default.cfg",
+    "ports read in the pages above and in one more third-party guide, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 7707
+count = 2
+transport = "udp"

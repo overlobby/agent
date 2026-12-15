@@ -1,0 +1,28 @@
+/*
+ * The colours. Each is light-dark(<Daylight>, <Night>); `data-theme` on <html>
+ * (dark, light or system) picks the half.
+ */
+:root {
+  --accent: light-dark(#0c0b16, #d4ff3d);
+  --accent-hover: light-dark(#2a2545, #e4ff85);
+  --accent-text: light-dark(#4a6400, #d4ff3d);
+  --on-accent: light-dark(#d4ff3d, #07060d);
+  --bad: light-dark(#c01f35, #ff6f7d);
+  --bad-soft: light-dark(#fdecee, #2a1016);
+  --focus: light-dark(#5a35e0, #d4ff3d);
+  --ok: light-dark(#0b7343, #45e39b);
+  --text: light-dark(#16132a, #f4f2fb);
+  --text-muted: light-dark(#5d5878, #9893b5);
+  --text-secondary: light-dark(#47425f, #bdb8d4);
+  --warn: light-dark(#855300, #ffc24d);
+  --warn-soft: light-dark(#fff3da, #261c08);
+
+  color-scheme: dark;
+  accent-color: var(--accent);
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='system'] {
+  color-scheme: light dark;
+}

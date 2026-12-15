@@ -1,0 +1,19 @@
+# Veloren.
+schema = 1
+id = "veloren"
+name = "Veloren"
+revision = 3
+sources = [
+    "https://github.com/veloren/veloren/blob/master/network/protocol/src/frame.rs",
+    "https://book.veloren.net/players/server-hosting/on-your-pc.html",
+    "https://book.veloren.net/players/server-hosting/on-docker.html",
+    "https://book.veloren.net/players/server-hosting/configuration.html",
+    "ports read in the pages above and in one more third-party guide, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 14004
+transport = "tcp"
+validation = "veloren"
+probe = "tcp-connect"

@@ -1,0 +1,45 @@
+# Overlobby host agent. Install the binary as /usr/local/bin/overlobby, then:
+#   sudo useradd --system --no-create-home --shell /usr/sbin/nologin overlobby
+#   sudo cp overlobby.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now overlobby
+# Config: /etc/overlobby/agent.toml   State: /var/lib/overlobby
+# Claim it with `sudo overlobby claim`, then check it with `sudo overlobby status`.
+#
+# The agent needs no privileges, so it never has any.
+[Unit]
+Description=overlobby host agent (game server tunnel)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=notify
+User=overlobby
+ExecStart=/usr/local/bin/overlobby run
+# Each UDP player takes two descriptors.
+LimitNOFILE=262144
+Restart=on-failure
+RestartSec=5s
+
+ConfigurationDirectory=overlobby
+StateDirectory=overlobby
+StateDirectoryMode=0700
+RuntimeDirectory=overlobby
+RuntimeDirectoryMode=0750
+
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

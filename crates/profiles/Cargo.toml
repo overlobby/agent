@@ -1,0 +1,23 @@
+[package]
+name = "overlobby-profiles"
+description = "Overlobby game profiles: what each game needs from a tunnel, as data, with their schema and loader."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+build = "build.rs"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+serde.workspace = true
+toml.workspace = true
+serde_json = "1"
+
+# build.rs compiles src/schema.rs to validate the embedded profiles at build
+# time, so it needs the same parsing dependencies.
+[build-dependencies]
+serde.workspace = true
+toml.workspace = true
+
+[[bin]]
+name = "profiles-export"
+path = "src/bin/profiles-export.rs"

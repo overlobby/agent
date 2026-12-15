@@ -1,0 +1,24 @@
+# BeamMP.
+# The multiplayer mod for BeamNG.drive. Both on the same number.
+schema = 1
+id = "beammp"
+name = "BeamMP"
+revision = 3
+sources = [
+    "https://github.com/BeamMP/BeamMP-Server/blob/minor/src/TNetwork.cpp",
+    "https://docs.beammp.com/server/create-a-server/",
+    "https://docs.beammp.com/FAQ/server-faq/",
+    "ports read in the pages above and in one more third-party guide, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 30814
+transport = "tcp"
+validation = "beammp"
+probe = "tcp-connect"
+
+[[ports]]
+name = "game-udp"
+port = 30814
+transport = "udp"

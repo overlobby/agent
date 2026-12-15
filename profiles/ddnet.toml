@@ -1,0 +1,16 @@
+# DDNet.
+schema = 1
+id = "ddnet"
+name = "DDNet"
+revision = 2
+sources = [
+    "https://github.com/ddnet/ddnet/blob/master/data/autoexec_server.cfg",
+    "https://ddnet.org/settingscommands/",
+    "https://ddnet.org/downloads/",
+    "ports read in the pages above, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 8303
+transport = "udp"

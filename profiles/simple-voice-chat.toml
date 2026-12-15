@@ -1,0 +1,18 @@
+# Simple Voice Chat.
+# A Minecraft mod with a port of its own. The host sets voice_host to the public address.
+schema = 1
+id = "simple-voice-chat"
+name = "Simple Voice Chat"
+revision = 2
+sources = [
+    "https://modrepo.de/minecraft/voicechat/wiki/server_setup",
+    "https://modrepo.de/minecraft/voicechat/wiki/server_setup_self_hosted",
+    "https://modrepo.de/minecraft/voicechat/wiki/server_config",
+    "https://modrinth.com/plugin/simple-voice-chat",
+    "ports read in the pages above, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "voice"
+port = 24454
+transport = "udp"

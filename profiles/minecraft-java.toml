@@ -1,0 +1,27 @@
+# Minecraft: Java Edition.
+# Left out until verified: the query port (UDP, off by default in the
+# server config) and the Simple Voice Chat mod port (believed UDP 24454).
+# RCON is an admin port and is never part of a profile.
+# proxy_protocol stays "none" until the compatibility test (4.7) passes.
+schema = 1
+id = "minecraft-java"
+name = "Minecraft: Java Edition"
+revision = 3
+routing = "minecraft-handshake"
+srv = "_minecraft._tcp"
+sources = [
+    "https://minecraft.wiki/w/Java_Edition_protocol/Packets",
+    "https://minecraft.wiki/w/Java_Edition_protocol/Server_List_Ping",
+    "checked 2026-12-13 against the wiki pages above: handshake layout, default port 25565 and that with SRV the handshake carries the SRV target host",
+    "unverified: SRV label _minecraft._tcp (believed with high confidence; not checked against a source); no capture from a real client yet",
+]
+
+[join]
+address = "host"
+
+[[ports]]
+name = "game"
+port = 25565
+transport = "tcp"
+validation = "minecraft-java-handshake"
+probe = "minecraft-java-status"

@@ -1,0 +1,24 @@
+# FiveM.
+# Both on the same number. txAdmin (TCP 40120) is an admin port and is never part of a profile.
+schema = 1
+id = "fivem"
+name = "FiveM"
+revision = 3
+sources = [
+    "https://github.com/citizenfx/fivem/blob/master/code/components/net/src/NetLibrary.cpp",
+    "https://docs.fivem.net/docs/server-manual/setting-up-a-server-vanilla/",
+    "https://docs.fivem.net/docs/client-manual/console-commands/",
+    "ports read in the pages above and in one more third-party guide, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 30120
+transport = "udp"
+
+[[ports]]
+name = "data"
+port = 30120
+transport = "tcp"
+validation = "fivem"
+probe = "tcp-connect"

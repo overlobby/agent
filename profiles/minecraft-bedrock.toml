@@ -1,0 +1,30 @@
+# Minecraft: Bedrock Edition, NetherNet only.
+# The player joins over HTTP on the shared TCP port, through the PoP's relay;
+# all play is UDP, on a port of the tunnel's own.
+# A server from before 26.60 picks its UDP port at random unless
+# `server-udp-ports` is set.
+schema = 1
+id = "minecraft-bedrock"
+name = "Minecraft: Bedrock Edition"
+revision = 4
+routing = "bedrock-nethernet"
+sources = [
+    "https://mojang.github.io/bedrock-protocol-docs/guides/nether-net-onboarding-guide/",
+    "checked 2026-12-14 against the guide above: the two join requests, and that all play is UDP",
+    "unverified: the shared UDP port equal to server-port and the HTTP Host header come from third parties; no capture from a real client yet",
+]
+
+[join]
+address = "host"
+
+[[ports]]
+name = "game"
+port = 19132
+transport = "tcp"
+probe = "bedrock-join"
+
+[[ports]]
+name = "play"
+port = 19132
+transport = "udp"
+validation = "stun-binding"

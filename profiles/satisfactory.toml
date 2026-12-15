@@ -1,0 +1,29 @@
+# Satisfactory.
+# The game port can't be redirected, so the server has to run on the public ones.
+# The reliable port is 8888 by default; the host starts the server with the next number up instead.
+schema = 1
+id = "satisfactory"
+name = "Satisfactory"
+revision = 3
+matching_ports = true
+sources = [
+    "https://satisfactory.wiki.gg/wiki/Dedicated_servers",
+    "ports read in the pages above and in one more third-party guide, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 7777
+transport = "udp"
+
+[[ports]]
+name = "api"
+port = 7777
+transport = "tcp"
+validation = "satisfactory"
+
+[[ports]]
+name = "reliable"
+port = 7778
+transport = "tcp"
+validation = "satisfactory"

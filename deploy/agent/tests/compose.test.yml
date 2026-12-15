@@ -1,0 +1,6 @@
+---
+# Added to compose.example.yml by run.sh: no way out, so a test agent never
+# reaches the live PoPs in its built-in list.
+networks:
+  default:
+    internal: true

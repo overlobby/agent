@@ -1,0 +1,4 @@
+# Mesh type 0x21 (LinkUpdateAck) passthrough body 8 bytes; MAC'd: session 0x1122334455667788, seq 1, key 00..0f
+# 37 bytes
+01040000112233445566778800000000000000011a9db8245e2d262b21000000
+0000000005

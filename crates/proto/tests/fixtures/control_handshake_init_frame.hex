@@ -1,0 +1,4 @@
+# HandshakeInit framing, sender_index 0xdeadbeef, noise = 01 02 03 (not a real Noise message)
+# 36 bytes
+0104000000000000000000000000000000000000000000000000000001deadbe
+ef010203

@@ -1,0 +1,15 @@
+# Barotrauma.
+# The Steam query port (27016) is only for the server list.
+schema = 1
+id = "barotrauma"
+name = "Barotrauma"
+revision = 2
+sources = [
+    "https://github.com/GameServerManagers/Game-Server-Configs/blob/main/bt/serversettings.xml",
+    "ports read in the pages above and in one more third-party guide, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 27015
+transport = "udp"

@@ -1,0 +1,27 @@
+# Vintage Story.
+# Both on the same number. Without UDP the game falls back to TCP after 30 seconds.
+schema = 1
+id = "vintage-story"
+name = "Vintage Story"
+revision = 3
+sources = [
+    "https://github.com/bluelightning32/vs-protocol/blob/main/dissector.cpp",
+    "https://wiki.vintagestory.at/Guide:Dedicated_Server",
+    "https://wiki.vintagestory.at/Server_Config",
+    "https://wiki.vintagestory.at/List_of_server_commands",
+    "https://wiki.vintagestory.at/Troubleshooting_multiplayer",
+    "https://www.vintagestory.at/blog.html/news/v12011-purely-performance-r409/",
+    "ports read in the pages above, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 42420
+transport = "tcp"
+validation = "vintage-story"
+probe = "tcp-connect"
+
+[[ports]]
+name = "game-udp"
+port = 42420
+transport = "udp"

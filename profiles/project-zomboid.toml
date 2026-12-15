@@ -1,0 +1,18 @@
+# Project Zomboid.
+# Players type the first port only, so the server has to run on the public ones.
+schema = 1
+id = "project-zomboid"
+name = "Project Zomboid"
+revision = 2
+matching_ports = true
+sources = [
+    "https://pindrop.gg/project-zomboid/dedicated-server",
+    "https://github.com/Renegade-Master/zomboid-dedicated-server",
+    "ports read in the pages above and in one more third-party guide, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 16261
+count = 2
+transport = "udp"

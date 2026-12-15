@@ -1,0 +1,15 @@
+# Core Keeper.
+# Needs direct connections turned on in the server.
+schema = 1
+id = "core-keeper"
+name = "Core Keeper"
+revision = 2
+sources = [
+    "https://github.com/escapingnetwork/core-keeper-dedicated",
+    "ports read in the pages above and in one more third-party guide, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 27015
+transport = "udp"

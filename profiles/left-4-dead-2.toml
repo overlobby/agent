@@ -1,0 +1,18 @@
+# Left 4 Dead 2.
+# RCON is TCP on the same number: an admin port, never part of a profile.
+schema = 1
+id = "left-4-dead-2"
+name = "Left 4 Dead 2"
+revision = 2
+sources = [
+    "https://linuxgsm.com/servers/l4d2server/",
+    "https://github.com/GameServerManagers/LinuxGSM/blob/master/lgsm/config-default/config-lgsm/l4d2server/_default.cfg",
+    "https://github.com/GameServerManagers/LinuxGSM/blob/master/lgsm/modules/core_dl.sh",
+    "https://zap-hosting.com/en/help/articles/left-4-dead-2-server-configuration",
+    "ports read in the pages above and in one more third-party guide, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 27015
+transport = "udp"

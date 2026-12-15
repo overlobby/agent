@@ -1,0 +1,18 @@
+# Garry's Mod.
+# RCON is TCP on the same number: an admin port, never part of a profile.
+schema = 1
+id = "garrys-mod"
+name = "Garry's Mod"
+revision = 2
+sources = [
+    "https://wiki.facepunch.com/gmod/Linux_Dedicated_Server_Hosting",
+    "https://wiki.facepunch.com/gmod/Downloading_a_Dedicated_Server",
+    "https://wiki.facepunch.com/gmod/Steam_Game_Server_Accounts",
+    "https://wiki.facepunch.com/gmod/Workshop_for_Dedicated_Servers",
+    "ports read in the pages above and in one more third-party guide, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 27015
+transport = "udp"

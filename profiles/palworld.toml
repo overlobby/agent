@@ -1,0 +1,28 @@
+# Palworld.
+# RCON (TCP 25575) and the REST API (TCP 8212) are admin ports and never part of a profile.
+schema = 1
+id = "palworld"
+name = "Palworld"
+revision = 3
+sources = [
+    "https://docs.palworldgame.com/getting-started/requirements/",
+    "https://docs.palworldgame.com/getting-started/deploy-dedicated-server/",
+    "https://docs.palworldgame.com/getting-started/connect-server/",
+    "https://docs.palworldgame.com/getting-started/about-server/",
+    "https://docs.palworldgame.com/settings-and-operation/configuration/",
+    "https://docs.palworldgame.com/settings-and-operation/arguments/",
+    "https://docs.palworldgame.com/settings-and-operation/commands/",
+    "https://docs.palworldgame.com/settings-and-operation/mod/",
+    "https://docs.palworldgame.com/api/rest-api/palwold-rest-api/",
+    "https://nodecraft.com/support/games/palworld/join-palworld-server-via-hostname",
+    "hostnames: not taken by the game, says the page above (updated July 2026)",
+    "ports read in the pages above, December 2026; not tried with the real game",
+]
+
+[join]
+address = "ip-port"
+
+[[ports]]
+name = "game"
+port = 8211
+transport = "udp"

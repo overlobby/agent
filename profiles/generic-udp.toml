@@ -1,0 +1,13 @@
+# Any UDP service. The port comes from the tunnel (user_ports), so the entry
+# below only says the transport.
+schema = 1
+id = "generic-udp"
+name = "Generic UDP"
+revision = 2
+user_ports = true
+sources = ["not applicable: no game-specific facts; port chosen per tunnel"]
+
+[[ports]]
+name = "game"
+port = 0
+transport = "udp"

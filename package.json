@@ -1,0 +1,9 @@
+{
+  "name": "overlobby-agent",
+  "private": true,
+  "packageManager": "pnpm@10.28.1",
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "build": "pnpm -r build"
+  }
+}

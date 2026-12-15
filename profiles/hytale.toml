@@ -1,0 +1,17 @@
+# Hytale.
+# QUIC over UDP.
+schema = 1
+id = "hytale"
+name = "Hytale"
+revision = 2
+sources = [
+    "https://hytalewiki.org/wiki/Server",
+    "https://hytale.com/news/2026/4/official-server-lists",
+    "https://docs.fabricmc.net/players/installing-java/linux",
+    "ports read in the pages above, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 5520
+transport = "udp"

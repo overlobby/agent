@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Windows installer, built by build.sh with wixl.
+
+  It asks two things: whether to use boost routing, and whether to
+  update by itself. Then Windows asks
+  for admin rights, the services are installed and started, and the app opens. `overlobby service install` does
+  everything about the service, so that a manual install does the same.
+
+  UpgradeCode must never change: it is how a new version finds the old one.
+  After the product is renamed, keep it.
+-->
+<?define Name = "Overlobby" ?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="$(var.Name)" Manufacturer="$(var.Name)" Language="1033" Version="$(var.Version)"
+           UpgradeCode="0E4F8C86-49DF-49C2-9499-08960CF4B024">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <!-- Same version too, or two test builds would be installed side by side. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <Media Id="1" Cabinet="programs.cab" EmbedCab="yes" />
+    <Condition Message="[ProductName] needs Windows 10 or later.">Installed OR VersionNT &gt;= 603</Condition>
+
+    <Icon Id="app.ico" SourceFile="$(var.Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="app.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- Always replace our files. Otherwise Windows compares versions before the
+         old product is removed, and can decide to keep files that then go. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="$(var.Name)">
+          <Component Id="Command" Guid="*" Win64="yes">
+            <File Id="overlobby.exe" Source="$(var.Programs)/overlobby.exe" KeyPath="yes" />
+            <!-- For `overlobby status` in any terminal. wixl has Permanent the wrong way round:
+                 "yes" removes the entry on uninstall. -->
+            <Environment Id="Path" Name="PATH" Value="[INSTALLDIR]" Action="set" Part="last" Permanent="yes" System="yes" />
+          </Component>
+          <!-- The driver of boost routing, as its authors signed it. -->
+          <Component Id="Wintun" Guid="*" Win64="yes">
+            <File Id="wintun.dll" Source="$(var.Wintun)/bin/amd64/wintun.dll" KeyPath="yes" />
+            <File Id="wintun_license.txt" Name="wintun-license.txt" Source="$(var.Wintun)/LICENSE.txt" />
+          </Component>
+          <Component Id="App" Guid="*" Win64="yes">
+            <File Id="overlobby_app.exe" Source="$(var.Programs)/overlobby-app.exe" DefaultVersion="$(var.Version).0" KeyPath="yes" />
+            <!-- The tray icon, for everyone who signs in. -->
+            <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="$(var.Name)"
+                           Type="string" Value="&quot;[#overlobby_app.exe]&quot; --tray" />
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Component Id="StartMenu" Guid="*">
+          <Shortcut Id="StartMenuShortcut" Name="$(var.Name)" Target="[#overlobby_app.exe]" WorkingDirectory="INSTALLDIR" />
+          <RegistryValue Root="HKLM" Key="Software\$(var.Name)" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </Directory>
+    <Feature Id="All" Level="1">
+      <ComponentRef Id="Command" />
+      <ComponentRef Id="Wintun" />
+      <ComponentRef Id="App" />
+      <ComponentRef Id="StartMenu" />
+    </Feature>
+
+    <!-- Boost routing: BOOST is "on" or "off"; a silent installation may set it.
+         The checkbox has a property of its own, because Windows does not pass on
+         that a property was cleared. wixl ignores Secure="yes", without which
+         Windows would not pass BOOST on either, so build.sh adds it. -->
+    <Property Id="BOOST" Value="ask" />
+    <Property Id="BOOSTBOX" Value="1" />
+    <Property Id="BoostChoice" Value="on" />
+    <CustomAction Id="BoostKeep" Property="BoostChoice" Value="keep" />
+    <CustomAction Id="BoostOff" Property="BoostChoice" Value="off" />
+    <CustomAction Id="BoostOn" Property="BoostChoice" Value="on" />
+
+    <!-- The same for updates: UPDATES is "on", "off" or "keep". -->
+    <Property Id="UPDATES" Value="ask" />
+    <Property Id="UPDATESBOX" Value="1" />
+    <Property Id="UpdatesChoice" Value="on" />
+    <CustomAction Id="UpdatesKeep" Property="UpdatesChoice" Value="keep" />
+    <CustomAction Id="UpdatesOff" Property="UpdatesChoice" Value="off" />
+    <CustomAction Id="UpdatesOn" Property="UpdatesChoice" Value="on" />
+
+    <UIRef Id="Windows" />
+    <Property Id="DefaultUIFont" Value="Body" />
+    <Property Id="ErrorDialog" Value="ProblemDlg" />
+
+    <!-- A running app holds its file, and without the service also the key. -->
+    <CustomAction Id="FindTaskkill" Property="Taskkill" Value="[System64Folder]taskkill.exe" />
+    <CustomAction Id="CloseApp" Property="Taskkill" ExeCommand="/F /IM overlobby-app.exe" Return="ignore" />
+    <!-- The service. A failure undoes the installation; C:\Windows\SystemTemp\overlobby-install.log says why. -->
+    <CustomAction Id="UndoInstallService" FileKey="overlobby.exe" ExeCommand="service uninstall"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <CustomAction Id="InstallService" FileKey="overlobby.exe"
+                  ExeCommand="service install --user [UserSID] --boost [BoostChoice] --updates [UpdatesChoice] --from &quot;[LocalAppDataFolder]$(var.Name)&quot;"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="UndoUninstallService" FileKey="overlobby.exe" ExeCommand="service install --user [UserSID]"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <!-- Keeps %ProgramData%: the key is this computer's pairing. -->
+    <CustomAction Id="UninstallService" FileKey="overlobby.exe" ExeCommand="service uninstall"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <!-- Run from the installer's windows (InstallUISequence, after ExecuteAction), which
+         run as the user who started it: from the installation itself they would run
+         with the administrator rights it was given. So a silent or basic installation
+         opens nothing. -->
+    <CustomAction Id="OpenApp" FileKey="overlobby_app.exe" ExeCommand="" Return="asyncNoWait" />
+    <CustomAction Id="OpenTray" FileKey="overlobby_app.exe" ExeCommand="--tray" Return="asyncNoWait" />
+
+    <InstallExecuteSequence>
+      <Custom Action="FindTaskkill" After="CostFinalize" />
+      <Custom Action="CloseApp" After="FindTaskkill" />
+      <InstallValidate After="CloseApp" />
+      <!-- Inside the transaction: a failed upgrade puts the old version back. -->
+      <RemoveExistingProducts Sequence="1510" />
+      <Custom Action="UndoUninstallService" After="InstallInitialize">REMOVE="ALL"</Custom>
+      <Custom Action="UninstallService" After="UndoUninstallService">REMOVE="ALL"</Custom>
+      <Custom Action="UpdatesKeep" Before="UpdatesOff">Installed OR WIX_UPGRADE_DETECTED OR WIX_SAME_VERSION_UPGRADE_DETECTED OR UPDATES = "keep"</Custom>
+      <Custom Action="UpdatesOff" Before="UpdatesOn">UPDATES = "off"</Custom>
+      <Custom Action="UpdatesOn" Before="BoostKeep">UPDATES = "on"</Custom>
+      <Custom Action="BoostKeep" Before="BoostOff">Installed OR WIX_UPGRADE_DETECTED OR WIX_SAME_VERSION_UPGRADE_DETECTED</Custom>
+      <Custom Action="BoostOff" Before="BoostOn">BOOST = "off"</Custom>
+      <Custom Action="BoostOn" Before="UndoInstallService">BOOST = "on"</Custom>
+      <!-- Not for a repair: that would remove a working service. -->
+      <Custom Action="UndoInstallService" After="WriteRegistryValues">NOT Installed</Custom>
+      <Custom Action="InstallService" After="UndoInstallService">NOT REMOVE</Custom>
+    </InstallExecuteSequence>
+  </Product>
+
+  <Fragment>
+    <!-- One window, and only for a first installation: an upgrade asks nothing.
+         No apostrophes: wixl puts texts into its queries as they are.
+         No names from its own WixUI either: it would add those windows too. -->
+    <UI Id="Windows">
+      <TextStyle Id="Body" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="Title" FaceName="Segoe UI" Size="14" />
+      <ProgressText Action="InstallService">Starting the service</ProgressText>
+      <ProgressText Action="UninstallService">Stopping the service</ProgressText>
+      <Dialog Id="SetupDlg" Width="330" Height="208" Title="Install [ProductName]">
+        <Control Id="Head" Type="Text" X="20" Y="16" Width="290" Height="22" NoPrefix="yes" Text="{\Title}Install [ProductName]" />
+        <Control Id="What" Type="Text" X="20" Y="44" Width="290" Height="28" NoPrefix="yes"
+                 Text="Host games for your friends, and play on servers hosted with us. It starts with Windows." />
+        <Control Id="BoostBox" Type="CheckBox" X="20" Y="82" Width="290" Height="14" Property="BOOSTBOX" CheckBoxValue="1" Text="Boost routing" />
+        <Control Id="BoostNote" Type="Text" X="32" Y="98" Width="278" Height="38" NoPrefix="yes"
+                 Text="Picks our fastest location when you join a game hosted with us. Your other traffic stays as it is. You can change this in Settings." />
+        <Control Id="UpdatesBox" Type="CheckBox" X="20" Y="142" Width="290" Height="14" Property="UPDATESBOX" CheckBoxValue="1" Text="Update automatically when nobody is playing" />
+        <Control Id="Line" Type="Line" X="0" Y="168" Width="330" Height="0" />
+        <Control Id="Install" Type="PushButton" X="186" Y="178" Width="60" Height="18" Default="yes" ElevationShield="yes" Text="&amp;Install">
+          <Publish Property="BOOST" Value="on" Condition="BOOSTBOX" />
+          <Publish Property="BOOST" Value="off" Condition="NOT BOOSTBOX" />
+          <Publish Property="UPDATES" Value="on" Condition="UPDATESBOX" />
+          <Publish Property="UPDATES" Value="off" Condition="NOT UPDATESBOX" />
+          <Publish Event="EndDialog" Value="Return">1</Publish>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="252" Y="178" Width="60" Height="18" Cancel="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="Exit">1</Publish>
+        </Control>
+      </Dialog>
+      <Dialog Id="WorkingDlg" Width="330" Height="110" Title="[ProductName]" Modeless="yes">
+        <Control Id="Text" Type="Text" X="20" Y="18" Width="290" Height="14" NoPrefix="yes" Text="This takes a moment." />
+        <Control Id="Bar" Type="ProgressBar" X="20" Y="36" Width="290" Height="8" ProgressBlocks="yes" Text="Progress">
+          <Subscribe Event="SetProgress" Attribute="Progress" />
+        </Control>
+        <Control Id="Action" Type="Text" X="20" Y="50" Width="290" Height="14" NoPrefix="yes">
+          <Subscribe Event="ActionText" Attribute="Text" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="252" Y="80" Width="60" Height="18" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="StopDlg">1</Publish>
+        </Control>
+      </Dialog>
+      <Dialog Id="StopDlg" Width="260" Height="80" Title="[ProductName]">
+        <Control Id="Text" Type="Text" X="20" Y="16" Width="220" Height="16" NoPrefix="yes" Text="Stop now? What was done is undone." />
+        <Control Id="Yes" Type="PushButton" X="116" Y="50" Width="60" Height="18" Text="&amp;Stop">
+          <Publish Event="EndDialog" Value="Exit">1</Publish>
+        </Control>
+        <Control Id="No" Type="PushButton" X="182" Y="50" Width="60" Height="18" Default="yes" Cancel="yes" Text="&amp;Go on">
+          <Publish Event="EndDialog" Value="Return">1</Publish>
+        </Control>
+      </Dialog>
+      <!-- Windows fills in the text and shows the buttons that fit. -->
+      <Dialog Id="ProblemDlg" Width="290" Height="110" Title="[ProductName]" ErrorDialog="yes">
+        <Control Id="ErrorText" Type="Text" X="20" Y="16" Width="250" Height="56" NoPrefix="yes" Text="Something went wrong." />
+        <Control Id="Y" Type="PushButton" X="110" Y="82" Width="60" Height="18" Text="&amp;Yes"><Publish Event="EndDialog" Value="ErrorYes">1</Publish></Control>
+        <Control Id="N" Type="PushButton" X="110" Y="82" Width="60" Height="18" Text="&amp;No"><Publish Event="EndDialog" Value="ErrorNo">1</Publish></Control>
+        <Control Id="C" Type="PushButton" X="110" Y="82" Width="60" Height="18" Text="Cancel"><Publish Event="EndDialog" Value="ErrorCancel">1</Publish></Control>
+        <Control Id="A" Type="PushButton" X="110" Y="82" Width="60" Height="18" Text="&amp;Stop"><Publish Event="EndDialog" Value="ErrorAbort">1</Publish></Control>
+        <Control Id="R" Type="PushButton" X="110" Y="82" Width="60" Height="18" Text="&amp;Try again"><Publish Event="EndDialog" Value="ErrorRetry">1</Publish></Control>
+        <Control Id="I" Type="PushButton" X="110" Y="82" Width="60" Height="18" Text="&amp;Ignore"><Publish Event="EndDialog" Value="ErrorIgnore">1</Publish></Control>
+        <Control Id="O" Type="PushButton" X="110" Y="82" Width="60" Height="18" Text="OK"><Publish Event="EndDialog" Value="ErrorOk">1</Publish></Control>
+      </Dialog>
+      <Dialog Id="FailedDlg" Width="330" Height="110" Title="[ProductName]">
+        <Control Id="Text" Type="Text" X="20" Y="16" Width="290" Height="50" NoPrefix="yes"
+                 Text="That did not work, and nothing was changed. Restart the computer and try again. [WindowsFolder]SystemTemp\overlobby-install.log may say why." />
+        <Control Id="Close" Type="PushButton" X="252" Y="80" Width="60" Height="18" Default="yes" Cancel="yes" Text="Close">
+          <Publish Event="EndDialog" Value="Exit">1</Publish>
+        </Control>
+      </Dialog>
+      <InstallUISequence>
+        <Show Dialog="FailedDlg" OnExit="error" />
+        <Show Dialog="SetupDlg" After="CostFinalize">NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT WIX_SAME_VERSION_UPGRADE_DETECTED</Show>
+        <Show Dialog="WorkingDlg" After="SetupDlg" />
+        <!-- Only once the installation worked: a failed ExecuteAction ends the sequence. -->
+        <Custom Action="OpenApp" After="ExecuteAction">NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT WIX_SAME_VERSION_UPGRADE_DETECTED</Custom>
+        <Custom Action="OpenTray" After="OpenApp">NOT REMOVE AND (Installed OR WIX_UPGRADE_DETECTED OR WIX_SAME_VERSION_UPGRADE_DETECTED)</Custom>
+      </InstallUISequence>
+    </UI>
+  </Fragment>
+</Wix>

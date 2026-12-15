@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://overlobby.invalid/schema/agent/players.v1.json",
+  "title": "Overlobby agent: players document, format 1",
+  "description": "Answer to the `players` request on the agent's status socket and `overlobby players --json`. Fields are only ever added; numbers that are not known are left out, never zero. Built only from what the agent measured and what the PoPs sent over its own links: no control plane needed.",
+  "type": "object",
+  "required": ["format", "as_of_ms", "control_plane_needed", "reporting", "links", "tunnels", "players", "players_truncated"],
+  "properties": {
+    "format": { "const": 1 },
+    "as_of_ms": { "type": "integer", "minimum": 0, "description": "Wall clock (Unix ms) when the document was made." },
+    "control_plane_needed": { "const": false },
+    "reporting": { "type": "boolean", "description": "A PoP sent a player report in the last 6 seconds." },
+    "links": { "type": "array", "items": { "$ref": "#/$defs/link" } },
+    "last_failover": { "$ref": "#/$defs/failover" },
+    "tunnels": { "type": "array", "items": { "$ref": "#/$defs/tunnel" } },
+    "players": { "type": "array", "maxItems": 1024, "items": { "$ref": "#/$defs/player" } },
+    "players_truncated": { "type": "boolean" }
+  },
+  "$defs": {
+    "ms": { "type": "number", "minimum": 0 },
+    "pop": { "type": "integer", "minimum": 0, "maximum": 65535 },
+    "link": {
+      "type": "object",
+      "required": ["pop", "name", "role", "state", "loss_pct"],
+      "properties": {
+        "pop": { "type": ["integer", "null"], "minimum": 0, "maximum": 65535 },
+        "name": { "type": "string" },
+        "role": { "enum": ["active", "standby"] },
+        "state": { "type": "string", "description": "up, handshaking, discovering, backoff, refused, ..." },
+        "rtt_ms": { "$ref": "#/$defs/ms" },
+        "jitter_ms": { "$ref": "#/$defs/ms" },
+        "loss_pct": { "type": "number", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "failover": {
+      "type": "object",
+      "required": ["from_pop", "to_pop", "gap_ms", "ago_s"],
+      "properties": {
+        "from_pop": { "type": ["integer", "null"], "minimum": 0, "maximum": 65535 },
+        "to_pop": { "type": ["integer", "null"], "minimum": 0, "maximum": 65535 },
+        "gap_ms": { "type": "integer", "minimum": 0 },
+        "ago_s": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "tunnel": {
+      "type": "object",
+      "required": ["tunnel_id", "label", "profile", "local"],
+      "properties": {
+        "tunnel_id": { "type": "integer", "minimum": 0 },
+        "label": { "type": "string" },
+        "profile": { "type": "string" },
+        "local": { "$ref": "#/$defs/leg" }
+      }
+    },
+    "leg": {
+      "type": "object",
+      "required": ["state"],
+      "properties": {
+        "state": { "enum": ["ok", "stale", "unknown", "none"] },
+        "reason": { "enum": ["not_measurable", "not_measured_yet", "link_down", "probe_failed"] },
+        "method": { "type": "string", "description": "Player leg: tcp_join, tcp_live, stun_join, tcp_live_xdp, stun_live, other." },
+        "rtt_ms": { "$ref": "#/$defs/ms" },
+        "jitter_ms": { "$ref": "#/$defs/ms" },
+        "resent_pct": { "type": "number", "minimum": 0 },
+        "loss_pct": { "type": "number", "minimum": 0 },
+        "age_s": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "player": {
+      "type": "object",
+      "required": ["id", "tunnel_id", "player", "public", "proto", "relayed", "legs", "estimate_excludes", "estimate_at_join", "history"],
+      "properties": {
+        "id": { "type": "string", "description": "Opaque, stable while the agent runs." },
+        "tunnel_id": { "type": "integer", "minimum": 0 },
+        "player": { "type": "string", "description": "The player's IPv4 address and port. Shown on this computer only." },
+        "public": { "type": "string", "description": "The address and port the player used." },
+        "proto": { "enum": ["tcp", "udp", "other"] },
+        "entry_pop": { "$ref": "#/$defs/pop" },
+        "entry_name": { "type": "string" },
+        "via_pop": { "$ref": "#/$defs/pop" },
+        "via_name": { "type": "string" },
+        "connected_s": { "type": "integer", "minimum": 0 },
+        "reported_ago_s": { "type": "integer", "minimum": 0 },
+        "relayed": { "type": "boolean" },
+        "legs": {
+          "type": "object",
+          "required": ["player", "mesh", "link", "local"],
+          "properties": {
+            "player": { "$ref": "#/$defs/leg" },
+            "mesh": { "$ref": "#/$defs/leg" },
+            "link": { "$ref": "#/$defs/leg" },
+            "local": { "$ref": "#/$defs/leg" }
+          }
+        },
+        "estimate_ms": { "$ref": "#/$defs/ms" },
+        "estimate_excludes": { "type": "array", "items": { "enum": ["local"] } },
+        "estimate_at_join": { "type": "boolean" },
+        "history": {
+          "type": "object",
+          "required": ["step_s", "player_rtt_ms"],
+          "properties": {
+            "step_s": { "const": 10 },
+            "player_rtt_ms": { "type": "array", "maxItems": 90, "items": { "type": ["number", "null"], "minimum": 0 } }
+          }
+        }
+      }
+    }
+  }
+}

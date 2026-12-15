@@ -1,0 +1,88 @@
+[package]
+name = "overlobby-agent"
+description = "The Overlobby host agent: connects a game server to the Overlobby edge without port forwarding."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license = "MIT OR Apache-2.0"
+
+[lib]
+name = "overlobby_agent"
+path = "src/lib.rs"
+
+[[bin]]
+name = "overlobby"
+path = "src/main.rs"
+
+# Test-only fake PoP (the executable statement of what the agent expects
+# from the edge). An example so it is built by `cargo test` but never
+# installed.
+[[example]]
+name = "fake-pop"
+path = "tests/support/fake_pop.rs"
+
+[dependencies]
+overlobby-proto = { workspace = true, features = ["std"] }
+overlobby-profiles.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+serde.workspace = true
+toml.workspace = true
+tokio = { workspace = true, features = ["net", "time", "sync", "io-util", "rt", "signal"] }
+serde_json = "1.0.157"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "env-filter", "json", "ansi", "std"] }
+# Changes the settings file from the app and keeps its comments.
+toml_edit = { version = "0.25.21", default-features = false, features = ["parse", "display"] }
+# Wipes the key file text after parsing (already used by overlobby-proto).
+zeroize = "1.9.2"
+# Layer-4 TCP termination (decision recorded in README.md).
+smoltcp = { version = "0.14.0", default-features = false, features = [
+    "std",
+    "medium-ip",
+    "proto-ipv4",
+    "socket-tcp",
+    "socket-tcp-cubic",
+    "socket-tcp-pause-synack",
+    "assembler-max-segment-count-32",
+] }
+# HTTPS for the claim flow and PoP-list refresh only. ring rather than
+# aws-lc-rs so a static musl build needs no C toolchain beyond cc.
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+# The local app page (src/local): a loopback-only HTTP/1.1 server. hyper is
+# pinned to one version across the workspace; `subtle` gives the constant-time token compare.
+hyper = { version = "1.13.1", features = ["server", "http1"] }
+hyper-util = { version = "0.1.22", features = ["tokio"] }
+http-body-util = "0.1.5"
+bytes = "1.12.2"
+subtle = "2.6.1"
+# Checks downloaded updates; the version crates/proto uses.
+sha2 = "0.11.3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.186"
+
+[target.'cfg(windows)'.dependencies]
+windows-service = "0.8.1"
+windows-sys = { version = "0.61.2", features = [
+    "Wdk_System_SystemServices",
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Environment",
+    "Win32_System_Memory",
+    "Win32_System_Pipes",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Services",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

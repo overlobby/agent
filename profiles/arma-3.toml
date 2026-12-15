@@ -1,0 +1,19 @@
+# Arma 3.
+# Counted up from the game port: game and voice, Steam query, Steam, voice (unused), BattlEye.
+schema = 1
+id = "arma-3"
+name = "Arma 3"
+revision = 2
+matching_ports = true
+sources = [
+    "https://linuxgsm.com/servers/arma3server/",
+    "https://github.com/GameServerManagers/LinuxGSM/blob/master/lgsm/config-default/config-lgsm/arma3server/_default.cfg",
+    "https://feedback.bistudio.com/T127826",
+    "ports read in the pages above and in one more third-party guide, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 2302
+count = 5
+transport = "udp"

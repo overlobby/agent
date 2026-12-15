@@ -1,0 +1,24 @@
+# 7 Days to Die.
+# The TCP port answers questions about the server. The web panel and telnet are admin ports and never part of a profile.
+schema = 1
+id = "7-days-to-die"
+name = "7 Days to Die"
+revision = 3
+sources = [
+    "https://7daystodie.wiki.gg/wiki/Server",
+    "https://community.thefunpimps.com/threads/dedicated-server-not-utilizing-specified-port.17287/latest",
+    "https://xgamingserver.com/docs/7-days-to-die/ports",
+    "ports read in the pages above and in one more third-party guide, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 26900
+count = 4
+transport = "udp"
+
+[[ports]]
+name = "info"
+port = 26900
+transport = "tcp"
+validation = "not-web"

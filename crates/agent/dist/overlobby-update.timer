@@ -1,0 +1,12 @@
+# Often, because it waits for a moment when nobody plays. It asks our server
+# only every 6 hours.
+[Unit]
+Description=overlobby updates
+
+[Timer]
+OnBootSec=10min
+OnUnitInactiveSec=10min
+RandomizedDelaySec=1min
+
+[Install]
+WantedBy=timers.target

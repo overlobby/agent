@@ -1,0 +1,15 @@
+# Factorio.
+# Covers games joined by address, not the public game listing.
+# No probe: none is known yet.
+schema = 1
+id = "factorio"
+name = "Factorio"
+revision = 2
+sources = [
+    "unverified: default port UDP 34197 is believed, fairly confidently; no game documentation checked yet",
+]
+
+[[ports]]
+name = "game"
+port = 34197
+transport = "udp"

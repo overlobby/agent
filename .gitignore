@@ -1,0 +1,11 @@
+/target
+node_modules
+.env
+.env.*
+
+# Build and test output
+dist/
+!/crates/agent/dist/
+__pycache__/
+test-results/
+playwright-report/

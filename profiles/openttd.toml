@@ -1,0 +1,21 @@
+# OpenTTD.
+# UDP on the same number only finds servers on the local network. The admin port (TCP 3977) is never part of a profile.
+schema = 1
+id = "openttd"
+name = "OpenTTD"
+revision = 3
+sources = [
+    "https://github.com/OpenTTD/OpenTTD/blob/master/src/network/core/tcp_game.h",
+    "https://github.com/OpenTTD/OpenTTD/blob/master/docs/multiplayer.md",
+    "https://github.com/OpenTTD/OpenTTD/blob/master/docs/game_coordinator.md",
+    "https://github.com/OpenTTD/OpenTTD/blob/master/docs/directory_structure.md",
+    "https://wiki.openttd.org/en/Manual/Dedicated%20server",
+    "ports read in the pages above, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 3979
+transport = "tcp"
+validation = "openttd"
+probe = "tcp-connect"

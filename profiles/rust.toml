@@ -1,0 +1,16 @@
+# Rust.
+# The second port answers Steam queries, once the host sets it to 28016. RCON is an admin port and is never part of a profile.
+schema = 1
+id = "rust"
+name = "Rust"
+revision = 2
+sources = [
+    "https://wiki.facepunch.com/rust/Creating-a-server",
+    "ports read in the pages above, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 28015
+count = 2
+transport = "udp"

@@ -1,0 +1,1976 @@
+/* The host app's window. It should feel like a program, not a page: the
+   system's font, a sidebar that blends into the title bar, dense rows, and
+   only the content pane scrolls. Status and accent colours come from
+   ui/tokens.css; the greys here are calmer than the website's. */
+
+:root {
+  /* The title bar and sidebar. crates/app/src/window.rs paints the real
+     title bar with the same two values. */
+  --frame: light-dark(#eae8f0, #0f0e15);
+  --pane: light-dark(#f8f7fa, #17161e);
+  --row: light-dark(#ffffff, #1f1e28);
+  --row-hover: light-dark(#fbfafd, #252430);
+  --line: light-dark(#e1dee8, #2b2a36);
+  --press: light-dark(rgb(22 19 42 / 0.07), rgb(255 255 255 / 0.07));
+  --press-more: light-dark(rgb(22 19 42 / 0.12), rgb(255 255 255 / 0.12));
+  --app-font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Noto Sans', sans-serif;
+  --app-mono: 'Cascadia Mono', Consolas, ui-monospace, 'SF Mono', Menlo, monospace;
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--frame);
+  color: var(--text);
+  font: 400 0.875rem/1.45 var(--app-font);
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+h1,
+h2,
+p,
+ul,
+ol,
+pre {
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+  list-style: none;
+}
+h1:focus {
+  outline: none;
+}
+strong {
+  font-weight: 600;
+}
+code,
+pre {
+  font-family: var(--app-mono);
+  font-size: 0.8125rem;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+button,
+a,
+label,
+summary {
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.sr,
+.ui-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.is-ok {
+  color: var(--ok);
+}
+.is-warn {
+  color: var(--warn);
+}
+.is-bad {
+  color: var(--bad);
+}
+.is-info {
+  color: var(--text-muted);
+}
+
+/* ── Window ─────────────────────────────────────────────────────────── */
+.shell {
+  display: grid;
+  grid-template: minmax(0, 1fr) / 13.75rem minmax(0, 1fr);
+  height: 100%;
+}
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0.5rem;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+.sidebar nav {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 2px;
+}
+.navgroup {
+  display: grid;
+  gap: 2px;
+}
+.nav + .navgroup,
+.navgroup + .navgroup {
+  margin-top: calc(1rem - 2px);
+}
+.navgroup > p {
+  padding: 0.375rem 0.75rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.nav {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.25rem;
+  padding: 0 0.75rem;
+  border-radius: 6px;
+  color: var(--text-secondary);
+}
+.nav:hover,
+.me:hover {
+  background: var(--press);
+  color: var(--text);
+}
+.nav.active,
+.me.active {
+  background: var(--press-more);
+  color: var(--text);
+  font-weight: 600;
+}
+.nav.active::before,
+.me.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  width: 3px;
+  height: 1rem;
+  border-radius: 2px;
+  background: var(--accent-text);
+}
+.nav:focus-visible,
+.me:focus-visible {
+  outline-offset: -2px;
+}
+.nav--last {
+  flex: none;
+  margin-top: auto;
+}
+.me {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  color: var(--text-secondary);
+}
+.me__open {
+  flex: none;
+  margin-left: auto;
+}
+.me__icon {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--press-more);
+}
+.me__icon .dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 0.875rem;
+  height: 0.875rem;
+  border: 3px solid var(--frame);
+}
+.me__text {
+  display: grid;
+  min-width: 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+.me.active .me__text {
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.me__text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.me__text strong {
+  color: var(--text);
+  font-size: 0.8125rem;
+}
+
+main {
+  min-width: 0;
+}
+.shell > main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-width: 1px 0 0 1px;
+  border-top-left-radius: 8px;
+  background: var(--pane);
+}
+.head,
+.body {
+  width: 100%;
+  max-width: 54rem;
+  margin: 0 auto;
+  padding: 0 1.5rem;
+}
+.head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1rem;
+  min-height: 4rem;
+}
+.head h1 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: 600 1.25rem/1.3 'Segoe UI Variable Display', var(--app-font);
+}
+.head > :last-child:not(h1) {
+  margin-left: auto;
+}
+.head__back {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  margin: 0 -0.5rem 0 -0.5rem;
+  border-radius: 6px;
+  color: var(--text-secondary);
+}
+.head__back:hover {
+  background: var(--press);
+  color: var(--text);
+}
+.notice__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.75rem;
+}
+.scroll {
+  /* Holds the hidden text of what scrolls, which would stretch the window. */
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.scroll:hover,
+.scroll:focus-within {
+  scrollbar-color: var(--press-more) transparent;
+}
+.body {
+  display: grid;
+  gap: 1.5rem;
+  padding-bottom: 1.5rem;
+}
+
+/* ── Small parts ────────────────────────────────────────────────────── */
+.dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.dot.is-online {
+  background: var(--ok);
+}
+.dot.is-offline {
+  background: var(--bad);
+}
+.dot.is-attention,
+.dot.is-checking,
+.dot.is-paused {
+  background: var(--warn);
+}
+.btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: 6px;
+  background: var(--press-more);
+  color: var(--text);
+  font: 600 0.8125rem/1.2 var(--app-font);
+  white-space: nowrap;
+}
+.btn:hover {
+  background: var(--line);
+}
+.btn:active {
+  opacity: 0.85;
+}
+.btn--primary {
+  min-height: 2.5rem;
+  padding: 0 1.25rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.875rem;
+}
+.btn--primary:hover {
+  background: var(--accent-hover);
+}
+.btn--accent {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.btn--accent:hover {
+  background: var(--accent-hover);
+}
+.input {
+  width: 5.5rem;
+  min-height: 2rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--text-muted);
+  border-radius: 6px;
+  background: var(--pane);
+  color: var(--text);
+  font: 400 0.875rem/1.2 var(--app-font);
+  font-variant-numeric: tabular-nums;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.input--select {
+  width: auto;
+  cursor: pointer;
+}
+.input[aria-invalid='true'] {
+  border-color: var(--bad);
+}
+.row__text label {
+  font-weight: 500;
+}
+.row__text p.is-bad {
+  color: var(--bad);
+}
+.btn--quiet {
+  min-height: 1.625rem;
+  padding: 0 0.5rem;
+  background: none;
+  color: var(--text-secondary);
+}
+.btn--quiet:hover {
+  background: var(--press);
+  color: var(--text);
+}
+.spinner {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.copy {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: 6px;
+  background: var(--press);
+}
+.copy code {
+  min-width: 0;
+  padding: 0.375rem 0 0.375rem 0.625rem;
+  font-family: var(--app-font);
+  overflow-wrap: anywhere;
+}
+/* Wraps after the game's own name, then before the port; never inside our domain. */
+.copy .ui-address span:not(.ui-address__host) {
+  white-space: nowrap;
+}
+.copy .ui-address__rest + wbr {
+  display: none;
+}
+.copy button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-secondary);
+}
+.copy button:hover {
+  background: var(--press-more);
+  color: var(--text);
+}
+.copy.is-copied button {
+  color: var(--ok);
+}
+.copy--none {
+  background: none;
+  color: var(--text-muted);
+}
+.more {
+  margin-top: 0.375rem;
+}
+.more p {
+  margin-top: 0.375rem;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+.more > .copy {
+  margin-top: 0.375rem;
+}
+.more summary {
+  width: fit-content;
+  border-radius: 4px;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+.more summary:hover {
+  color: var(--text);
+}
+.more pre {
+  margin: 0.375rem 0;
+  padding: 0.625rem 0.75rem;
+  border-radius: 6px;
+  background: var(--press);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  background: var(--row);
+}
+.notice > div:not(.notice__actions) {
+  flex: 1;
+  min-width: 0;
+}
+.notice strong {
+  color: var(--text);
+}
+.notice p {
+  color: var(--text-secondary);
+}
+.notice > svg,
+.notice > .spinner {
+  flex: none;
+}
+.notice.is-warn {
+  background: var(--warn-soft);
+}
+.notice.is-bad {
+  background: var(--bad-soft);
+}
+.notice.is-warn > svg {
+  color: var(--warn);
+}
+.notice.is-bad > svg {
+  color: var(--bad);
+}
+.notice.is-plain {
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+
+/* ── Servers ────────────────────────────────────────────────────────── */
+/* ── Overview ───────────────────────────────────────────────────────── */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  gap: 0.5rem;
+}
+.tile {
+  display: grid;
+  align-content: start;
+  gap: 0.125rem;
+  height: 100%;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--row);
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+.tile:hover {
+  background: var(--row-hover);
+}
+.tile strong {
+  color: var(--text);
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.servers {
+  display: grid;
+  /* Shared columns, so statuses line up from game to game. */
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 0.5rem 1rem;
+}
+.server {
+  position: relative;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--row);
+}
+.server:hover {
+  background: var(--row-hover);
+}
+.server .ui-game {
+  width: 3rem;
+  height: 3rem;
+}
+.server__text {
+  min-width: 0;
+}
+.server h2 {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+/* The whole row opens the game; what has its own use stays above that. */
+.server__link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+}
+.server__link:focus-visible {
+  outline: none;
+}
+.server__link:focus-visible::after {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+/* Plain text with its button, not a box in a box. */
+.server .copy {
+  position: relative;
+  max-width: 100%;
+  gap: 0.25rem;
+  background: none;
+  color: var(--text-secondary);
+}
+.server .copy code {
+  padding: 0;
+}
+.server .copy button {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.server__none,
+.server__open,
+.server__state p + p {
+  color: var(--text-muted);
+}
+.server__none,
+.server__state {
+  font-size: 0.8125rem;
+}
+.server__state p:first-child {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+/* Under the word, not the dot. */
+.server__state p + p {
+  padding-left: 1rem;
+}
+.players {
+  display: grid;
+  /* Shared columns, so graphs and numbers line up from player to player. */
+  grid-template-columns: auto minmax(8rem, 1fr) minmax(8rem, 1.2fr) auto;
+}
+.player {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  column-gap: 1rem;
+  padding: 0.75rem 1rem;
+  font-variant-numeric: tabular-nums;
+}
+.player + .player {
+  border-top: 1px solid var(--line);
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: oklch(0.47 0.12 var(--hue));
+  color: #fff;
+  font-weight: 600;
+}
+.avatar--0 {
+  --hue: 280;
+}
+.avatar--1 {
+  --hue: 235;
+}
+.avatar--2 {
+  --hue: 185;
+}
+.avatar--3 {
+  --hue: 345;
+}
+.avatar--4 {
+  --hue: 50;
+}
+.avatar--5 {
+  --hue: 310;
+}
+.player__who {
+  min-width: 0;
+}
+.player__who strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.player__who p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.375rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+.player__who img {
+  display: block;
+  border-radius: 50%;
+}
+.player__who p > span:not(:last-child)::after {
+  content: ' ·';
+}
+.player__trend {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.player__trend p {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+.trend {
+  display: block;
+  width: 100%;
+  height: 2rem;
+}
+.trend__fill {
+  fill: currentColor;
+  opacity: 0.14;
+}
+.trend__line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.ui-pingb--good,
+.player__trend.is-good {
+  color: var(--ok);
+}
+.ui-pingb--ok,
+.player__trend.is-ok {
+  color: var(--warn);
+}
+.ui-pingb--bad,
+.player__trend.is-bad {
+  color: var(--bad);
+}
+.ui-pingb--unknown,
+.player__trend.is-unknown {
+  color: var(--text-muted);
+}
+/* The number, with its bars and word under it. */
+.player__ping p {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  text-align: right;
+}
+.player__ping .ui-pingb {
+  display: grid;
+  grid-template: 'value value' auto 'bars word' auto / 1fr auto;
+  align-items: center;
+  justify-items: end;
+  gap: 0 0.375rem;
+  min-width: 5.5rem;
+  line-height: 1.3;
+}
+.ui-pingb__value {
+  grid-area: value;
+  color: var(--text);
+  font: 600 1.25rem/1.4 'Segoe UI Variable Display', var(--app-font);
+  white-space: nowrap;
+}
+.ui-pingb--unknown .ui-pingb__value {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+.ui-pingb__bars {
+  grid-area: bars;
+}
+.ui-pingb--unknown .ui-pingb__bars {
+  display: none;
+}
+.ui-pingb__word {
+  grid-area: word;
+  font-size: 0.8125rem;
+}
+.ui-pingb__bars rect {
+  fill: currentColor;
+}
+.ui-pingb__bars rect.is-off {
+  opacity: 0.25;
+}
+/* ── Can players join? ──────────────────────────────────────────────── */
+.fix {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--row);
+}
+.fix__art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 10rem;
+  /* Dark in both themes, so the words on it are always white. */
+  background: linear-gradient(120deg, color-mix(in srgb, var(--game-from) 45%, #14131b), #14131b);
+}
+.fix__game {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 2.5rem 1.25rem 0.875rem;
+  background: linear-gradient(transparent, rgb(12 11 17 / 0.88));
+  color: #fff;
+  font: 600 1.125rem/1.3 'Segoe UI Variable Display', var(--app-font);
+}
+.fix__pill {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 99px;
+  background: #0f0e15;
+  font: 600 0.8125rem/1.4 var(--app-font);
+}
+.fix__answer {
+  --tone: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  min-height: 7.5rem;
+  padding: 1.25rem;
+}
+.fix__answer.is-good {
+  --tone: var(--ok);
+}
+.fix__answer.is-warn {
+  --tone: var(--warn);
+}
+.fix__answer.is-bad {
+  --tone: var(--bad);
+}
+.fix__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tone) 15%, transparent);
+  color: var(--tone);
+}
+.fix__icon .spinner {
+  width: 2rem;
+  height: 2rem;
+  border-width: 3px;
+}
+.fix__text {
+  flex: 1;
+  min-width: 0;
+}
+.fix__text h2 {
+  color: var(--text);
+  font: 600 1.25rem/1.3 'Segoe UI Variable Display', var(--app-font);
+}
+.fix__text h2:focus {
+  outline: none;
+}
+.fix__text p {
+  color: var(--text-secondary);
+}
+.fix__text p.is-bad {
+  color: var(--bad);
+}
+.fix__text .fix__swap {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin: 0.25rem 0;
+  color: var(--text);
+}
+.fix__swap del,
+.fix__swap ins {
+  font: 600 1.25rem/1.3 var(--app-mono);
+}
+.fix__swap del {
+  color: var(--bad);
+}
+.fix__swap ins {
+  color: var(--ok);
+  text-decoration: none;
+}
+.fix__btn {
+  min-height: 2.5rem;
+}
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.375rem;
+  padding: 18vh 1rem 0;
+  color: var(--text-muted);
+  text-align: center;
+}
+.empty .btn {
+  margin-top: 0.75rem;
+}
+.empty h2 {
+  margin-top: 0.5rem;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.ui-game-wrap {
+  display: flex;
+}
+.ui-game {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--game-to) 55%, #0b0a14);
+  color: var(--game-from);
+  overflow: hidden;
+}
+.ui-game svg {
+  width: 100%;
+  height: 100%;
+}
+.fix__art .ui-game {
+  width: 5rem;
+  height: 5rem;
+  margin-bottom: 1.5rem;
+  border-radius: 16px;
+}
+.fix__art .ui-game__mono {
+  font-size: 2.25rem;
+}
+.ui-game__mono {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+/* ── Recent players ─────────────────────────────────────────────────── */
+.visit {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr) 6.5rem 8.5rem;
+  align-items: center;
+  gap: 0 1rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.5rem 0.25rem 1rem;
+  font-variant-numeric: tabular-nums;
+}
+.visit + .visit,
+.visits__more {
+  border-top: 1px solid var(--line);
+}
+.visit .copy {
+  justify-self: start;
+  background: none;
+}
+.visit .copy code {
+  padding-left: 0;
+}
+.visit__when,
+.visit__long {
+  color: var(--text-secondary);
+}
+.visit__end {
+  grid-column: -2;
+  justify-self: end;
+  padding-right: 0.5rem;
+  color: var(--bad);
+}
+.visits__more {
+  width: 100%;
+  min-height: 2.5rem;
+  border-radius: 0 0 8px 8px;
+}
+
+/* ── Rows: Connection and Settings ──────────────────────────────────── */
+.group {
+  min-width: 0;
+}
+.group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 2rem;
+}
+/* Their words, not their padding, end where the rows do. */
+.group__head > .btn--quiet {
+  margin-right: -0.5rem;
+}
+.group__head h2 {
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.group__note {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+.box {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--row);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-height: 3.25rem;
+  padding: 0.625rem 1rem;
+}
+.row > svg {
+  flex: none;
+}
+.row--slim {
+  min-height: 2.5rem;
+  padding-block: 0.375rem;
+}
+.row--top {
+  align-items: flex-start;
+}
+.row--top > svg {
+  margin-top: 1px;
+}
+.row--muted {
+  color: var(--text-muted);
+}
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+.row__text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.row__text strong {
+  font-weight: 500;
+}
+.row__text p {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+.row__text p.is-warn {
+  color: var(--warn);
+}
+.row__value {
+  min-width: 0;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.row--set .row__value {
+  max-width: 60%;
+  user-select: text;
+  -webkit-user-select: text;
+}
+/* One line each: the name, the value or input, then what is at the end. The
+   names share one width, so that every value and input starts at the same place. */
+.item {
+  display: grid;
+  grid-template-columns: 9.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 1rem;
+  min-height: 3rem;
+  padding: 0.5rem 1rem;
+}
+.item + .item,
+.item + .fold,
+.fold > .item {
+  border-top: 1px solid var(--line);
+}
+.item__name {
+  color: var(--text-secondary);
+}
+.item__value {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.item__hint {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+.item__value--edit {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.item__value--edit .input {
+  flex: none;
+}
+.item__hint.is-bad {
+  color: var(--bad);
+}
+.item > .btn,
+.item__end .btn {
+  min-height: 2rem;
+}
+.item__end {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.item__more {
+  grid-column: 2 / -1;
+  padding-block: 0.375rem 0.25rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+.item__more .is-bad {
+  color: var(--bad);
+}
+/* Text like the other values, so that it starts where they do. */
+.item__value > .copy {
+  gap: 0.25rem;
+  background: none;
+  vertical-align: middle;
+}
+.item__value > .copy code {
+  padding: 0;
+  font-size: inherit;
+}
+.fold summary {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 3rem;
+  padding: 0 1rem;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  list-style: none;
+}
+.fold summary::-webkit-details-marker {
+  display: none;
+}
+.fold summary:hover {
+  color: var(--text);
+}
+.fold summary:focus-visible {
+  outline-offset: -2px;
+}
+.fold[open] summary svg {
+  rotate: 180deg;
+}
+.switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 2.5rem;
+  height: 1.25rem;
+  margin: 0;
+  border: 1px solid var(--text-muted);
+  border-radius: 1rem;
+  background: none;
+}
+.switch::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0.1875rem;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: var(--text-muted);
+  translate: 0 -50%;
+}
+.switch:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.switch:checked::before {
+  right: 0.1875rem;
+  left: auto;
+  background: var(--on-accent);
+}
+/* Windows' contrast themes drop the backgrounds. */
+@media (forced-colors: active) {
+  .switch::before {
+    background: ButtonText;
+  }
+}
+.path code {
+  text-align: left;
+}
+.ui-segmented {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ui-segmented__track {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--press);
+}
+.ui-segmented__item {
+  position: relative;
+}
+.ui-segmented__item input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.ui-segmented__item label {
+  display: flex;
+  align-items: center;
+  min-height: 1.75rem;
+  padding: 0 0.75rem;
+  border-radius: 5px;
+  font-size: 0.8125rem;
+}
+.ui-segmented__item label:hover {
+  color: var(--text);
+}
+.ui-segmented__item input:checked + label {
+  background: light-dark(#fff, #3a3948);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.15);
+}
+.ui-segmented__item input:focus-visible + label {
+  outline: 2px solid var(--focus);
+}
+
+/* ── Connection: the closest locations ──────────────────────────────── */
+.place__flag {
+  display: block;
+  flex: none;
+  border-radius: 50%;
+}
+img.place__flag {
+  /* White flags need an edge on a white card. */
+  box-shadow: 0 0 0 1px var(--press-more);
+}
+.place__name {
+  /* The state starts where the values do on the other screens. */
+  flex: 0 0 8.125rem;
+  min-width: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.place__state {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.4375rem;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+.place .row__text p {
+  display: flex;
+  align-items: center;
+  gap: 0.4375rem;
+}
+.place__ping {
+  font-variant-numeric: tabular-nums;
+}
+/* In use: a bar like the menu's and a green label. Backup: an empty dot. */
+.place.is-used {
+  position: relative;
+}
+.place.is-used::before {
+  content: '';
+  position: absolute;
+  inset: 0.75rem auto 0.75rem 0;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ok);
+}
+.place.is-used .place__state {
+  color: var(--ok);
+  font-weight: 600;
+}
+.place.is-backup .dot.is-online {
+  border: 2px solid var(--text-muted);
+  background: none;
+}
+.place.is-spare {
+  color: var(--text-muted);
+}
+.place.is-spare .place__flag {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+.places__more {
+  padding: 0.375rem 0.5rem;
+  border-top: 1px solid var(--line);
+}
+/* A connected location: three small numbers, each over a thin line. The ping is
+   last, above the other locations' pings. */
+.measures {
+  display: flex;
+  gap: 0.875rem;
+  margin: 0;
+}
+.measure {
+  width: 4.25rem;
+  text-align: right;
+}
+.measure dt {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+.measure dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.measure .trend {
+  height: 1rem;
+  margin-top: 0.25rem;
+}
+.measure:not(.is-ok, .is-warn, .is-bad) .trend {
+  color: var(--text-muted);
+}
+.measure .trend__fill {
+  display: none;
+}
+.measure .trend__line {
+  stroke-width: 1.25;
+}
+
+/* ── Connection: locations the host picks ───────────────────────────── */
+.mode {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.8125rem;
+}
+.mode .is-bad {
+  color: var(--bad);
+}
+.stand-in {
+  margin-bottom: 0.75rem;
+}
+.slots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.slot {
+  padding: 0.875rem 1rem 1rem;
+}
+.slot__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.625rem;
+}
+.slot__head h3 {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.slot__head p {
+  display: flex;
+  align-items: center;
+  gap: 0.4375rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+.slot .measures {
+  justify-content: space-between;
+  gap: 1.25rem;
+  margin-top: 0.875rem;
+}
+.slot .measure {
+  flex: 1;
+  width: auto;
+  text-align: left;
+}
+.slots__note {
+  display: flex;
+  align-items: center;
+  gap: 0.4375rem;
+  margin-top: 0.625rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+.slots__note svg {
+  flex: none;
+}
+.picker {
+  position: relative;
+}
+.picker__button {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--press);
+  color: var(--text);
+  font: 400 1rem/1.3 var(--app-font);
+  text-align: left;
+}
+.picker__button:hover,
+.picker__button[aria-expanded='true'] {
+  border-color: var(--text-muted);
+  background: var(--press-more);
+}
+.picker__button strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker__arrow {
+  flex: none;
+  color: var(--text-muted);
+}
+.picker__list {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 0.375rem);
+  right: 0;
+  left: 0;
+  max-height: 17rem;
+  padding: 0.25rem;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--press-more) transparent;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: light-dark(#fff, #262531);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
+  outline: none;
+}
+.picker__option {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.625rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 6px;
+}
+.picker__option.is-at {
+  background: var(--press-more);
+}
+.picker__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.picker__option[aria-selected='true'] .picker__name {
+  font-weight: 600;
+}
+.picker__name small {
+  margin-left: 0.5rem;
+  padding: 0.0625rem 0.4375rem;
+  border-radius: 1rem;
+  background: var(--press-more);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+.picker__ping {
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.picker__ping.is-good {
+  color: var(--ok);
+}
+.picker__ping.is-ok {
+  color: var(--warn);
+}
+.picker__ping.is-bad {
+  color: var(--bad);
+}
+.picker__check {
+  flex: none;
+  color: var(--accent);
+}
+.picker__option:not([aria-selected='true']) .picker__check {
+  visibility: hidden;
+}
+@media (max-width: 47rem) {
+  .slots {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (forced-colors: active) {
+  .picker__option.is-at {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* ── Boost: the way a game takes, on a map ──────────────────────────── */
+.boost {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--row);
+}
+/* Above the map, so that its list opens over it. */
+.boost__location {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+}
+.boost__location .picker {
+  flex: 0 1 18rem;
+  min-width: 0;
+}
+.boost__location p {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+.boost__location .is-bad {
+  color: var(--bad);
+}
+.boost__switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+.boost__map {
+  position: relative;
+  background: light-dark(#fdfcfe, #0f0e15);
+}
+.boost__head {
+  position: absolute;
+  top: 1.25rem;
+  left: 1.5rem;
+  right: 1.5rem;
+  pointer-events: none;
+}
+.boost__head h2 {
+  font: 600 1.125rem/1.3 'Segoe UI Variable Display', var(--app-font);
+}
+.boost__head p {
+  margin-top: 0.25rem;
+  color: var(--text-secondary);
+}
+.boost > .row {
+  border-top: 1px solid var(--line);
+}
+.bmap {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 17rem;
+}
+.bmap__land {
+  fill: none;
+  stroke: light-dark(#d3cfdf, #33313f);
+  stroke-width: 2.9;
+  stroke-linecap: round;
+}
+.bmap.is-off .bmap__land {
+  opacity: 0.6;
+}
+.bmap text {
+  fill: var(--text);
+  stroke: light-dark(#fdfcfe, #0f0e15);
+  stroke-width: 5;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font: 600 14.5px var(--app-font);
+}
+.bmap text.is-note {
+  fill: var(--text-secondary);
+  font: 400 13px var(--app-font);
+}
+.bmap__leg path {
+  fill: none;
+  stroke: var(--accent-text);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.bmap__leg .bmap__glow {
+  stroke-width: 7;
+  opacity: 0.1;
+}
+.bmap__leg.is-usual path {
+  stroke: var(--text-muted);
+  stroke-width: 2;
+  stroke-dasharray: 2 7;
+}
+/* A light that runs the way the game goes. */
+.bmap__leg .bmap__flow {
+  stroke: #fff;
+  stroke-dasharray: 6 94;
+  animation: bmap-flow 2.2s linear infinite;
+}
+@keyframes bmap-flow {
+  from {
+    stroke-dashoffset: 6;
+  }
+  to {
+    stroke-dashoffset: -94;
+  }
+}
+.bmap__stop circle {
+  fill: var(--accent-text);
+}
+.bmap__stop .bmap__halo {
+  opacity: 0.18;
+}
+.bmap__stop:is(.is-usual, .is-idle) circle {
+  fill: var(--row);
+  stroke: var(--text-muted);
+  stroke-width: 2.5;
+}
+.bmap__tag rect,
+.bmap__end > rect {
+  fill: var(--row);
+  stroke: var(--line);
+}
+.bmap__tag text,
+.bmap__end text {
+  stroke: none;
+}
+.bmap__tag text {
+  font-size: 13px;
+}
+.bmap__end {
+  color: var(--text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .bmap__flow {
+    display: none;
+  }
+}
+
+/* ── One thing in the whole window: pairing, or why there is no app ─── */
+.centre {
+  display: grid;
+  height: 100%;
+  padding: 1.5rem;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--press-more) transparent;
+}
+.centre__in {
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 24rem;
+  /* A little above the middle looks centred. */
+  margin: auto;
+  padding-bottom: 2.5rem;
+  text-align: center;
+}
+/* No answer from the host app: covers the window, and what is under it stays as it was. */
+.over {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  background: var(--frame);
+}
+.centre.loading {
+  place-items: center;
+}
+.centre h1 {
+  font: 600 1.5rem/1.25 'Segoe UI Variable Display', var(--app-font);
+}
+.centre p {
+  color: var(--text-secondary);
+  text-wrap: balance;
+}
+.centre .btn--primary {
+  margin-top: 0.75rem;
+}
+.centre__problem {
+  width: 100%;
+}
+.centre__problem .more summary {
+  margin: 0 auto;
+}
+.cmd {
+  padding: 0.5rem 0.875rem;
+  border-radius: 6px;
+  background: var(--press-more);
+}
+.copy.code {
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  border-radius: 10px;
+}
+.copy.code code {
+  padding: 0;
+  font-family: var(--app-mono);
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  overflow-wrap: normal;
+}
+.waiting {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-top: 0.5rem;
+  font-size: 0.8125rem;
+}
+.centre__play {
+  display: grid;
+  gap: 0.25rem;
+  width: 100%;
+  margin-top: 2rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.centre__play h2 {
+  font-weight: 600;
+}
+.centre__play .row {
+  margin-top: 0.75rem;
+  border-radius: 6px;
+  background: var(--row);
+  text-align: left;
+}
+.centre__foot {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+  font-size: 0.8125rem;
+}
+.centre__foot p {
+  color: var(--text-muted);
+}
+.ui-brandmark {
+  margin-bottom: 0.5rem;
+}
+.ui-brandmark__tile {
+  fill: var(--accent);
+}
+.ui-brandmark__mark {
+  fill: var(--on-accent);
+}
+
+/* ── Report a bug ───────────────────────────────────────────────────── */
+.corner {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+}
+.dialog {
+  width: min(28rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  padding: 1.25rem;
+  overflow: hidden auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--pane);
+  color: var(--text);
+}
+.dialog::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+.dialog h2 {
+  margin-bottom: 0.75rem;
+  font: 600 1.125rem/1.3 var(--app-font);
+}
+.dialog h2:focus {
+  outline: none;
+}
+.dialog label {
+  font-weight: 500;
+}
+.dialog p {
+  color: var(--text-secondary);
+}
+.dialog p.is-bad {
+  color: var(--bad);
+}
+.input--long {
+  display: block;
+  width: 100%;
+  margin-block: 0.5rem;
+  padding: 0.5rem 0.625rem;
+  line-height: 1.45;
+  resize: vertical;
+}
+.dialog__sent {
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+  border-radius: 6px;
+  background: var(--row);
+  font-size: 0.8125rem;
+}
+.dialog__sent ul {
+  margin-block: 0.25rem 0.5rem;
+  padding-left: 1.125rem;
+  color: var(--text-secondary);
+  list-style: disc;
+}
+.dialog__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+}
+
+/* ── Smaller windows ────────────────────────────────────────────────── */
+/* An icon rail, like the sidebar of a chat app made narrow. */
+@media (max-width: 38rem) {
+  .shell {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+  .nav {
+    justify-content: center;
+    padding: 0;
+  }
+  .navgroup > p {
+    display: none;
+  }
+  .nav + .navgroup,
+  .navgroup + .navgroup {
+    margin-top: 0.5rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--line);
+  }
+  .nav span,
+  .me__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .me {
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .me__open {
+    display: none;
+  }
+  .sidebar {
+    padding-inline: 8px;
+  }
+  .me__icon {
+    max-width: 40px;
+    max-height: 40px;
+  }
+  .head {
+    flex-wrap: wrap;
+    padding-block: 0.5rem;
+  }
+  .notice > div:not(.notice__actions) {
+    flex-basis: 60%;
+  }
+  .notice__actions {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-left: auto;
+  }
+  .head,
+  .body {
+    padding-inline: 16px;
+  }
+  .servers {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .server__state {
+    grid-row: 2;
+    grid-column: 2;
+    margin-top: 0.375rem;
+  }
+  .players {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  /* The graph goes under the player. */
+  .player__trend {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    margin-top: 0.5rem;
+  }
+  .visit {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    padding-block: 0.5rem;
+  }
+  .visit .copy {
+    grid-column: 1 / 3;
+  }
+  .visit__when,
+  .visit__long {
+    grid-row: 2;
+    font-size: 0.8125rem;
+  }
+  .visit__end {
+    grid-row: 1 / 3;
+    grid-column: 3;
+  }
+  .row.place {
+    flex-wrap: wrap;
+  }
+  .place .row__text {
+    flex-basis: 40%;
+  }
+  .place__name {
+    flex: 1 1 6rem;
+  }
+  .place__state {
+    flex: 2 1 9rem;
+    flex-wrap: wrap;
+  }
+  .measures {
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+  .measure {
+    flex: 1 1 4rem;
+    width: auto;
+    min-width: 0;
+    text-align: left;
+  }
+  .item {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .item__name,
+  .item__more {
+    grid-column: 1 / -1;
+  }
+  .row--set,
+  .notice,
+  .fix__answer {
+    flex-wrap: wrap;
+  }
+  .fix__icon {
+    width: 3.5rem;
+    height: 3.5rem;
+  }
+  .fix__text {
+    flex-basis: 60%;
+  }
+  .fix__answer > .btn {
+    flex: 1 0 100%;
+  }
+  .row--set .row__text {
+    flex-basis: 60%;
+  }
+  .row--set .row__value {
+    max-width: 100%;
+    text-align: left;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+  }
+}
+@media (forced-colors: active) {
+  .dot,
+  .place.is-used::before,
+  .nav.active::before,
+  .me.active::before {
+    forced-color-adjust: none;
+  }
+}

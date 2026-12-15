@@ -1,0 +1,21 @@
+# Unturned.
+# Players type the first port, which answers Steam queries. The game is one above it.
+schema = 1
+id = "unturned"
+name = "Unturned"
+revision = 2
+sources = [
+    "https://docs.smartlydressedgames.com/en/stable/servers/server-hosting.html",
+    "https://docs.smartlydressedgames.com/en/stable/servers/steamcmd.html",
+    "https://docs.smartlydressedgames.com/en/stable/servers/port-forwarding.html",
+    "https://docs.smartlydressedgames.com/en/stable/servers/server-codes.html",
+    "https://docs.smartlydressedgames.com/en/stable/servers/fake-ip.html",
+    "https://docs.smartlydressedgames.com/en/stable/servers/game-server-login-tokens.html",
+    "ports read in the pages above, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 27015
+count = 2
+transport = "udp"

@@ -1,0 +1,17 @@
+# Valheim.
+# The second port answers Steam queries. Some mods use the third.
+schema = 1
+id = "valheim"
+name = "Valheim"
+revision = 2
+sources = [
+    "https://www.valheimgame.com/support/a-guide-to-dedicated-servers/",
+    "https://github.com/community-valheim-tools/valheim-server-docker",
+    "ports read in the pages above, December 2026; not tried with the real game",
+]
+
+[[ports]]
+name = "game"
+port = 2456
+count = 3
+transport = "udp"
