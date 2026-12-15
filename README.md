@@ -30,6 +30,19 @@ cargo build --release          # target/release/overlobby
 scripts/check.sh               # every check
 ```
 
+## Check a download
+
+GitHub builds every release from its tag here
+([how](.github/workflows/release.yml)) and attests it. With GitHub's
+[`gh`](https://cli.github.com), from version 0.1.7 on:
+
+```sh
+gh attestation verify overlobby-linux-x86_64 --repo overlobby/agent
+```
+
+It names the commit the file was built from. The same works for
+`overlobby-windows-x86_64.msi`.
+
 ## Help and security
 
 Questions: [overlobby.com/help](https://overlobby.com/help/). A vulnerability: see

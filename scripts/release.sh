@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Makes release binaries of the host app on this machine.
+# Makes release binaries of the host app. The ones we publish are made by
+# .github/workflows/release.yml, which runs this when a version tag is pushed.
 #
 #   scripts/release.sh version 0.2.0    set the version of every crate
 #   scripts/release.sh build [commit]   build that commit (default HEAD)
@@ -120,5 +121,5 @@ cmd_build() {
 case "${1:-}" in
     version) shift; cmd_version "$@" ;;
     build) shift; cmd_build "$@" ;;
-    *) sed -n '2,18s/^# \{0,1\}//p' "$0"; exit 1 ;;
+    *) sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 1 ;;
 esac

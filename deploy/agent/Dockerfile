@@ -8,7 +8,8 @@
 # Dockerfile.dockerignore (next to this file) keeps the context to the
 # workspace manifests, crates/ and profiles/.
 
-ARG RUST_IMAGE=rust:1-alpine
+# Fixed, so that nobody else decides what our programs are made with.
+ARG RUST_IMAGE=rust:1.100.1-alpine@sha256:2f8c15e04967a212aa08ed42123f793030e0db65b3d5da840b54cc48ef4bd51b
 ARG RUNTIME_IMAGE=alpine:3
 
 FROM ${RUST_IMAGE} AS build

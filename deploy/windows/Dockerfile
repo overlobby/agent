@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 # Builds the Windows programs and the installer on Linux; used by build.sh.
 # Microsoft's headers and libraries are not in the image: build.sh mounts them.
-FROM rust:1-trixie
+# Fixed, so that nobody else decides what our programs are made with.
+FROM rust:1.100.1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2
 RUN apt-get update \
  && apt-get install -y --no-install-recommends clang lld llvm wixl msitools unzip \
  && rm -rf /var/lib/apt/lists/* \

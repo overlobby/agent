@@ -1,0 +1,78 @@
+# Builds a release from its tag, on GitHub's machines, and attests that these
+# files came from this code. Check one you downloaded with:
+#
+#   gh attestation verify overlobby-linux-x86_64 --repo overlobby/agent
+#
+# There are no keys here: we download the result, check the attestation, sign
+# it for the updater and publish those same files on dl.overlobby.com.
+# Started by hand, it only tries the build and attests nothing.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions: {}
+
+jobs:
+  windows-tests:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo test --locked -p overlobby-agent --lib
+
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: The tag is the version
+        if: github.ref_type == 'tag'
+        run: grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - name: Microsoft's C++ and Windows SDK files
+        run: deploy/windows/get-sdk.sh "$RUNNER_TEMP/sdk" >> "$GITHUB_ENV"
+      - run: scripts/release.sh build "$GITHUB_SHA"
+      - name: Docker image
+        run: |
+          version="$(sed -n 's/^version: //p' target/releases/*/BUILD-INFO)"
+          mkdir -p out
+          mv target/releases/"$version" out/files
+          docker save "overlobby/overlobby:$version" | gzip > out/docker-image.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: out
+          if-no-files-found: error
+
+  # Apart from the build, so that nothing the build runs can attest anything.
+  attest:
+    if: github.ref_type == 'tag'
+    needs: [windows-tests, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: out
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            out/files/*
+            out/docker-image.tar.gz
