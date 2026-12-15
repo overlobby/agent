@@ -122,9 +122,9 @@
       <Custom Action="BoostKeep" Before="BoostOff">Installed OR WIX_UPGRADE_DETECTED OR WIX_SAME_VERSION_UPGRADE_DETECTED</Custom>
       <Custom Action="BoostOff" Before="BoostOn">BOOST = "off"</Custom>
       <Custom Action="BoostOn" Before="UndoInstallService">BOOST = "on"</Custom>
-      <!-- Not for a repair: that would remove a working service. -->
+      <!-- Neither for a repair: any user can start one, and the service would become theirs. -->
       <Custom Action="UndoInstallService" After="WriteRegistryValues">NOT Installed</Custom>
-      <Custom Action="InstallService" After="UndoInstallService">NOT REMOVE</Custom>
+      <Custom Action="InstallService" After="UndoInstallService">NOT Installed</Custom>
     </InstallExecuteSequence>
   </Product>
 

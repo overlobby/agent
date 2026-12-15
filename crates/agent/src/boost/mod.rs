@@ -84,14 +84,7 @@ pub struct Setting {
 
 /// Reads a small file that another account may have written.
 fn read_small(path: &Path, max: u64) -> Option<String> {
-    use std::io::Read;
-    let f = std::fs::File::open(path).ok()?;
-    if !f.metadata().ok()?.is_file() {
-        return None;
-    }
-    let mut s = String::new();
-    f.take(max).read_to_string(&mut s).ok()?;
-    Some(s)
+    crate::update::read_bounded(path, max).and_then(|b| String::from_utf8(b).ok())
 }
 
 /// What the user wants: on, with the location left to us, unless they said

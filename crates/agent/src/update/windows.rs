@@ -48,8 +48,13 @@ pub fn start(paths: Paths) {
     });
 }
 
+/// Only the system and administrators may open it: whoever can open a file
+/// can lock it, and so hold up every update.
 fn lock(paths: &Paths) -> std::io::Result<std::fs::File> {
-    std::fs::File::create(paths.update().join("lock"))
+    let path = paths.update().join("lock");
+    let f = std::fs::File::create(&path)?;
+    security::Private::from_sddl("O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)")?.apply_to(&path)?;
+    Ok(f)
 }
 
 fn look(paths: &Paths) -> anyhow::Result<()> {

@@ -231,6 +231,7 @@ build with a key of your own there.
 | `overlobby doctor [--json]` | Checks config, key, account and local targets, and explains every problem it finds. |
 | `overlobby service install\|uninstall\|start\|stop\|status` | Runs Overlobby in the background (see above). Linux: `install` and `uninstall` only, as root. |
 | `overlobby update [--auto on\|off]` | Linux service, as root: installs the newest version now, or chooses whether that happens by itself. |
+| `overlobby licences` | Shows the licences of the software in the program. `scripts/licences.py` writes them. |
 
 Every command accepts these options:
 

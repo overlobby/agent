@@ -342,7 +342,9 @@ impl Engine {
         let mut files = vec![self.o.paths.pops()];
         files.extend(self.o.list_file.clone());
         for (i, f) in files.iter().enumerate() {
-            let at = std::fs::metadata(f).and_then(|m| m.modified()).ok();
+            // The agent's account could make the first one a link.
+            let meta = if i == 0 { std::fs::symlink_metadata(f) } else { std::fs::metadata(f) };
+            let at = meta.and_then(|m| m.modified()).ok();
             if at == self.seen[i] {
                 continue;
             }

@@ -8,7 +8,8 @@
 # (pnpm --filter @overlobby/client build), or the app says they are missing.
 #
 # Needs Microsoft's C++ and Windows SDK files from an installed Visual Studio
-# Build Tools; on WSL they are found on drive C. Elsewhere, set MSVC_DIR (the
+# Build Tools; on WSL they are found on drive C. get-sdk.sh downloads them
+# for other machines. Or set MSVC_DIR (the
 # folder with include/ and lib/x64/) and WINSDK_DIR (with Include/<version>/
 # and Lib/<version>/).
 set -euo pipefail
@@ -45,6 +46,8 @@ inside() {
         cmp "/out/$f" "$(find /tmp/msi -name "$f")" || die "the installer has another $f"
     done
     cmp /opt/wintun/bin/amd64/wintun.dll "$(find /tmp/msi -name wintun.dll)" || die "the installer has another wintun.dll"
+    msiinfo export "$msi" InstallExecuteSequence | tr -d '\r' | grep -qP '^InstallService\tNOT Installed\t' ||
+        die "a repair, which any user can start, would set up the service again"
     # The choices about boost routing and updates must reach the action that needs them.
     (($(at BoostOn) < $(at InstallService))) || die "the installer decides about boost routing too late"
     (($(at UpdatesKeep) < $(at UpdatesOff) && $(at UpdatesOn) < $(at InstallService))) || die "the installer decides about updates too late"

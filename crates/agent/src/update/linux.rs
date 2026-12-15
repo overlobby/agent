@@ -47,7 +47,7 @@ pub fn run(a: Args) -> anyhow::Result<()> {
     std::fs::create_dir_all(paths.update()).with_context(|| format!("cannot create {}", paths.update().display()))?;
     // The agent reads what is in there.
     std::fs::set_permissions(paths.update(), std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
-    let lock = std::fs::File::create(paths.update().join("lock"))?;
+    let lock = lock_file(&paths.update().join("lock"))?;
     if lock.try_lock().is_err() {
         bail!("an update is being installed already");
     }
@@ -66,6 +66,16 @@ pub fn run(a: Args) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Only root may open it: whoever can open a file can lock it, and so hold
+/// up every update.
+fn lock_file(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let f = std::fs::OpenOptions::new().write(true).create(true).truncate(false).mode(0o600).open(path)?;
+    // An older version made it readable.
+    f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    Ok(f)
 }
 
 fn agent(paths: &Paths) -> Agent {
@@ -97,4 +107,19 @@ fn apply(paths: &Paths, r: &Ready) -> anyhow::Result<Outcome> {
     let _ = systemctl(&["reset-failed", UNIT]);
     systemctl(&["restart", UNIT])?;
     Ok(Outcome::Undone)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn only_root_can_open_the_lock() {
+        let p = std::env::temp_dir().join(format!("overlobby-lock-{}", std::process::id()));
+        std::fs::write(&p, "").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let f = super::lock_file(&p).unwrap();
+        assert_eq!(f.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        std::fs::remove_file(&p).unwrap();
+    }
 }

@@ -404,14 +404,18 @@ fn check_folder(dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// More than any of the agent's own files.
+const MAX_BROUGHT: u64 = 1 << 20;
+
 /// Copies the key, pairing and settings of an agent that ran as the user,
 /// unless the service already has a key. Returns whether it did.
 fn bring_over(old: &Paths, new: &Paths) -> anyhow::Result<bool> {
     if new.identity().exists() || !old.identity().exists() {
         return Ok(false);
     }
-    // Refuses settings the service would not start with.
-    Config::load(&old.config)?;
+    // Read once, checked, then written: the user can change these files at
+    // any time, and this runs with more rights than they have.
+    let mut files = Vec::new();
     // The key last: it marks the copy as complete.
     for (from, to) in [
         (old.config.clone(), new.config.clone()),
@@ -420,11 +424,20 @@ fn bring_over(old: &Paths, new: &Paths) -> anyhow::Result<bool> {
         (old.tunnels(), new.tunnels()),
         (old.identity(), new.identity()),
     ] {
-        let bytes = match std::fs::read(&from) {
-            Ok(b) => zeroize::Zeroizing::new(b),
+        match std::fs::symlink_metadata(&from) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e).with_context(|| format!("cannot read {}", from.display())),
+            r => r.with_context(|| format!("cannot read {}", from.display()))?,
         };
+        let bytes = crate::update::read_bounded(&from, MAX_BROUGHT)
+            .map(zeroize::Zeroizing::new)
+            .with_context(|| format!("cannot read {}: it is too large, or not a plain file", from.display()))?;
+        if from == old.config {
+            // Refuses settings the service would not start with.
+            Config::parse(std::str::from_utf8(&bytes).with_context(|| format!("{} is not text", from.display()))?, &from)?;
+        }
+        files.push((to, bytes));
+    }
+    for (to, bytes) in files {
         write_atomic(&to, &bytes, 0o600).with_context(|| format!("cannot write {}", to.display()))?;
     }
     Ok(true)

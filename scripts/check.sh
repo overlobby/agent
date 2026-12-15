@@ -10,6 +10,8 @@ pnpm install --frozen-lockfile
 pnpm typecheck
 pnpm build
 pnpm --filter @overlobby/client test
+step "licences"
+scripts/licences.py --check
 step "Rust"
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --no-fail-fast

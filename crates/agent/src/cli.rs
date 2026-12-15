@@ -127,6 +127,8 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Show the licences of the software in this program
+    Licences,
     /// Run Overlobby in the background, starting with Windows
     #[cfg(windows)]
     Service {
@@ -216,6 +218,12 @@ pub fn main() -> anyhow::Result<()> {
             } else {
                 print!("{}", crate::quality::render_text(&doc));
             }
+            Ok(())
+        }
+        Cmd::Licences => {
+            use std::io::Write;
+            // Fails when a pager closes early, which is fine.
+            let _ = std::io::stdout().write_all(include_bytes!("../assets/third-party.txt"));
             Ok(())
         }
         Cmd::Key { common } => {
