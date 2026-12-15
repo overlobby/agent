@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use overlobby_proto::keys::PublicKey;
+use overlobby_proto::keys::StaticKeypair;
 use serde::Serialize;
 
 use crate::claim;
@@ -79,7 +79,7 @@ pub struct ClaimFlow {
     state: Arc<Mutex<State>>,
     paths: Paths,
     api_url: Option<String>,
-    pub(super) public_key: PublicKey,
+    pub(super) identity: StaticKeypair,
     fingerprint: String,
     events: EventLog,
     paired: Arc<AtomicBool>,
@@ -122,7 +122,7 @@ impl ClaimFlow {
     pub fn new(
         paths: Paths,
         api_url: Option<String>,
-        public_key: PublicKey,
+        identity: StaticKeypair,
         events: EventLog,
         paired: Arc<AtomicBool>,
         on_claimed: OnClaimed,
@@ -140,8 +140,8 @@ impl ClaimFlow {
             })),
             paths,
             api_url,
-            fingerprint: crate::identity::fingerprint(&public_key),
-            public_key,
+            fingerprint: crate::identity::fingerprint(&identity.public()),
+            identity,
             events,
             paired,
             on_claimed,
@@ -211,7 +211,7 @@ impl ClaimFlow {
         };
         let state = self.state.clone();
         let paths = self.paths.clone();
-        let key = self.public_key;
+        let identity = self.identity.clone();
         let events = self.events.clone();
         let on_claimed = self.on_claimed.clone();
         let name = claim::device_name(&device_name.unwrap_or_else(claim::hostname));
@@ -222,7 +222,7 @@ impl ClaimFlow {
                 let http = crate::api::UreqHttp::new(Duration::from_secs(20));
                 let req = claim::Request {
                     api_url: &api_url,
-                    public_key: &key,
+                    identity: &identity,
                     device_name: &name,
                 };
                 // The state is this attempt's only while it holds this
@@ -239,7 +239,7 @@ impl ClaimFlow {
                         s.phase = "waiting";
                         s.code = Some(started.user_code.clone());
                         s.approval_page = Some(started.verification_uri.clone());
-                        s.approval_url = Some(started.verification_uri_complete.clone().unwrap_or_else(|| started.verification_uri.clone()));
+                        s.approval_url = Some(started.verification_uri_complete.clone());
                         s.expires_at = Some(Instant::now() + started.wait);
                     }
                     let mut clock = CancellableClock {
@@ -326,13 +326,12 @@ mod tests {
         }
     }
 
-    fn created() -> Vec<u8> {
+    fn created(key: u8, code: &str) -> Vec<u8> {
         serde_json::to_vec(&serde_json::json!({
             "claim_id": "Abc123",
             "poll_secret": "poll-secret-never-shown",
-            "user_code": "WDJB-MJHT",
+            "sealed_user_code": claim::sealed_code(&claim::test_key(key), code),
             "verification_uri": "http://localhost:5173/claim",
-            "verification_uri_complete": "http://localhost:5173/claim?code=WDJB-MJHT",
             "expires_in": 600,
             "interval": 1,
         }))
@@ -363,7 +362,7 @@ mod tests {
     #[test]
     fn approved_saves_and_notifies() {
         let srv = testserver::start(vec![
-            (201, vec![], created()),
+            (201, vec![], created(3, "WDJB-MJHT")),
             (200, vec![], br#"{"status":"approved","agent_id":"agt_1","account_label":"alex@example.com"}"#.to_vec()),
         ]);
         let p = paths("ok");
@@ -375,7 +374,7 @@ mod tests {
         let f = ClaimFlow::new(
             p.clone(),
             Some(srv.url.clone()),
-            PublicKey::from_bytes([3; 32]),
+            claim::test_key(3),
             events.clone(),
             paired.clone(),
             Arc::new(move |r| {
@@ -402,12 +401,12 @@ mod tests {
 
     #[test]
     fn shows_code_then_cancels() {
-        let mut script = vec![(201, vec![], created())];
+        let mut script = vec![(201, vec![], created(4, "WDJB-MJHT"))];
         for _ in 0..20 {
             script.push((200, vec![], br#"{"status":"pending"}"#.to_vec()));
         }
         let srv = testserver::start(script);
-        let f = ClaimFlow::new(paths("cancel"), Some(srv.url.clone()), PublicKey::from_bytes([4; 32]), EventLog::new(), Arc::default(), Arc::new(|_| {}));
+        let f = ClaimFlow::new(paths("cancel"), Some(srv.url.clone()), claim::test_key(4), EventLog::new(), Arc::default(), Arc::new(|_| {}));
         f.start(None).ok().unwrap();
         let v = wait_for(&f, "waiting");
         assert_eq!(v.code.as_deref(), Some("WDJB-MJHT"));
@@ -427,7 +426,7 @@ mod tests {
         use std::io::{Read, Write};
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", l.local_addr().unwrap());
-        let code = |n: u8| String::from_utf8(created()).unwrap().replace("WDJB-MJHT", &format!("CODE-000{n}"));
+        let code = |n: u8| String::from_utf8(created(6, &format!("CODE-000{n}"))).unwrap();
         let accept = move || {
             let (mut s, _) = l.accept().unwrap();
             let (mut req, mut b) = (Vec::new(), [0u8; 4096]);
@@ -442,7 +441,7 @@ mod tests {
         let reply = |mut s: std::net::TcpStream, status: &str, body: &str| {
             write!(s, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
         };
-        let f = ClaimFlow::new(paths("race"), Some(url), PublicKey::from_bytes([6; 32]), EventLog::new(), Arc::default(), Arc::new(|_| {}));
+        let f = ClaimFlow::new(paths("race"), Some(url), claim::test_key(6), EventLog::new(), Arc::default(), Arc::new(|_| {}));
         for late in ["201 Created", "500 Internal Server Error"] {
             f.start(None).ok().unwrap();
             let first = accept();
@@ -467,7 +466,7 @@ mod tests {
         use std::io::{Read, Write};
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", l.local_addr().unwrap());
-        let code = |n: u8| String::from_utf8(created()).unwrap().replace("WDJB-MJHT", &format!("CODE-000{n}"));
+        let code = |n: u8| String::from_utf8(created(7, &format!("CODE-000{n}"))).unwrap();
         // A whole request: its head, then as much body as it says.
         let accept = move || {
             let (mut s, _) = l.accept().unwrap();
@@ -493,7 +492,7 @@ mod tests {
         std::fs::create_dir_all(p.state.parent().unwrap()).unwrap();
         std::fs::write(&p.state, "").unwrap();
         let events = EventLog::new();
-        let f = ClaimFlow::new(p, Some(url), PublicKey::from_bytes([7; 32]), events.clone(), Arc::default(), Arc::new(|_| {}));
+        let f = ClaimFlow::new(p, Some(url), claim::test_key(7), events.clone(), Arc::default(), Arc::new(|_| {}));
         f.start(None).ok().unwrap();
         reply(accept(), &code(1));
         wait_for(&f, "waiting");
@@ -520,8 +519,8 @@ mod tests {
     /// A failed attempt shows no code that no longer works.
     #[test]
     fn a_failure_clears_the_code() {
-        let srv = testserver::start(vec![(201, vec![], created()), (410, vec![], b"{}".to_vec())]);
-        let f = ClaimFlow::new(paths("expired"), Some(srv.url.clone()), PublicKey::from_bytes([8; 32]), EventLog::new(), Arc::default(), Arc::new(|_| {}));
+        let srv = testserver::start(vec![(201, vec![], created(8, "WDJB-MJHT")), (410, vec![], b"{}".to_vec())]);
+        let f = ClaimFlow::new(paths("expired"), Some(srv.url.clone()), claim::test_key(8), EventLog::new(), Arc::default(), Arc::new(|_| {}));
         f.start(None).ok().unwrap();
         let v = wait_for(&f, "failed");
         assert_eq!(v.error.as_ref().map(|e| e.code), Some("expired"));
@@ -531,7 +530,7 @@ mod tests {
     /// Starting again stops whatever attempt the state still belonged to.
     #[test]
     fn start_cancels_what_it_replaces() {
-        let f = ClaimFlow::new(paths("replace"), None, PublicKey::from_bytes([5; 32]), EventLog::new(), Arc::default(), Arc::new(|_| {}));
+        let f = ClaimFlow::new(paths("replace"), None, claim::test_key(5), EventLog::new(), Arc::default(), Arc::new(|_| {}));
         let old = Arc::new(AtomicBool::new(false));
         {
             let mut s = f.state.lock().unwrap();
@@ -544,7 +543,7 @@ mod tests {
 
     #[test]
     fn no_api_url_fails_clearly() {
-        let f = ClaimFlow::new(paths("nourl"), None, PublicKey::from_bytes([5; 32]), EventLog::new(), Arc::default(), Arc::new(|_| {}));
+        let f = ClaimFlow::new(paths("nourl"), None, claim::test_key(5), EventLog::new(), Arc::default(), Arc::new(|_| {}));
         let v = f.start(None).ok().unwrap();
         assert_eq!(v.state, "failed");
         assert_eq!(v.error.unwrap().code, "no_api_url");

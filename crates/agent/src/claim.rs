@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context};
-use overlobby_proto::keys::PublicKey;
+use overlobby_proto::keys::StaticKeypair;
 use serde::Deserialize;
 
 use crate::api::{error_code, Http, HttpError};
@@ -54,10 +54,10 @@ impl Clock for RealClock {
 struct Created {
     claim_id: String,
     poll_secret: String,
-    user_code: String,
+    /// The code to show, sealed for this agent's key (base64): the API gives
+    /// it only to the holder of the private key.
+    sealed_user_code: String,
     verification_uri: String,
-    #[serde(default)]
-    verification_uri_complete: Option<String>,
     expires_in: u64,
     interval: u64,
 }
@@ -73,7 +73,7 @@ struct Polled {
 
 pub struct Request<'a> {
     pub api_url: &'a str,
-    pub public_key: &'a PublicKey,
+    pub identity: &'a StaticKeypair,
     pub device_name: &'a str,
 }
 
@@ -129,17 +129,36 @@ pub struct Started {
     poll_secret: String,
     pub user_code: String,
     pub verification_uri: String,
-    pub verification_uri_complete: Option<String>,
+    /// The approval page with the code filled in.
+    pub verification_uri_complete: String,
     /// How long the code stays valid, capped at [`MAX_WAIT`].
     pub wait: Duration,
     pub interval: u64,
+}
+
+/// The code in `sealed`, if it was sealed for this agent and looks like one.
+fn open_code(identity: &StaticKeypair, sealed: &str) -> Option<String> {
+    let code = overlobby_proto::sealed::open_base64(identity.secret(), sealed).ok()?;
+    let plain = !code.is_empty() && code.len() <= 32 && code.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'-');
+    plain.then(|| String::from_utf8_lossy(&code).into_owned())
+}
+
+/// `code` as the API sends it: base64, sealed for `key`.
+#[cfg(test)]
+pub(crate) fn sealed_code(key: &StaticKeypair, code: &str) -> String {
+    overlobby_proto::sealed::seal_base64(&key.public(), code.as_bytes(), &mut overlobby_proto::rand::OsRandom).unwrap()
+}
+
+#[cfg(test)]
+pub(crate) fn test_key(byte: u8) -> StaticKeypair {
+    StaticKeypair::from_secret(overlobby_proto::keys::StaticSecret::from_bytes([byte; 32]))
 }
 
 /// Registers the public key and gets a code to show (step 1 of the flow).
 pub fn start(http: &dyn Http, req: &Request<'_>) -> anyhow::Result<Started> {
     let base = crate::api::check_base_url(req.api_url)?;
     let body = serde_json::json!({
-        "public_key": req.public_key.to_base64(),
+        "public_key": req.identity.public().to_base64(),
         "device_name": device_name(req.device_name),
         "os": std::env::consts::OS,
         "agent_version": env!("CARGO_PKG_VERSION"),
@@ -165,14 +184,14 @@ pub fn start(http: &dyn Http, req: &Request<'_>) -> anyhow::Result<Started> {
     }
     // Printed, shown in the app and opened from it: only a page on the
     // API's own site (`api::check_link`).
-    let link = |u: &str| crate::api::check_link(u, Some(&base));
-    let verification_uri = link(&c.verification_uri).ok_or_else(|| anyhow!("the API sent an approval page that is not on its own site"))?;
-    let verification_uri_complete = c.verification_uri_complete.as_deref().and_then(link);
+    let verification_uri = crate::api::check_link(&c.verification_uri, Some(&base)).ok_or_else(|| anyhow!("the API sent an approval page that is not on its own site"))?;
+    let user_code = open_code(req.identity, &c.sealed_user_code).ok_or_else(|| anyhow!("the API sent a code that is not for this agent"))?;
+    let verification_uri_complete = format!("{verification_uri}?code={user_code}");
     Ok(Started {
         base,
         claim_id: c.claim_id,
         poll_secret: c.poll_secret,
-        user_code: safe_text(&c.user_code, 32),
+        user_code,
         verification_uri,
         verification_uri_complete,
         wait: Duration::from_secs(c.expires_in.max(1)).min(MAX_WAIT),
@@ -184,13 +203,11 @@ pub fn start(http: &dyn Http, req: &Request<'_>) -> anyhow::Result<Started> {
 /// save.
 pub fn run(http: &dyn Http, clock: &mut dyn Clock, req: &Request<'_>, out: &mut dyn Write) -> anyhow::Result<ClaimRecord> {
     let c = start(http, req)?;
-    let fp = fingerprint(req.public_key);
+    let fp = fingerprint(&req.identity.public());
     writeln!(out, "To connect this agent to your account:")?;
     writeln!(out, "  1. Open {}", c.verification_uri)?;
     writeln!(out, "  2. Enter the code {}", c.user_code)?;
-    if let Some(full) = &c.verification_uri_complete {
-        writeln!(out, "  (or open {full} directly)")?;
-    }
+    writeln!(out, "  (or open {} directly)", c.verification_uri_complete)?;
     writeln!(out, "  Check that the dashboard shows this key fingerprint: {fp}")?;
     writeln!(out, "Waiting for approval (the code expires in {} minutes)...", c.wait.as_secs().div_ceil(60))?;
     out.flush()?;
@@ -349,9 +366,8 @@ mod tests {
         serde_json::to_vec(&serde_json::json!({
             "claim_id": "AbCdEfGhIjKlMnOpQrStUv",
             "poll_secret": "very-secret-poll-token",
-            "user_code": "WDJB-MJHT",
+            "sealed_user_code": sealed_code(&test_key(9), "WDJB-MJHT"),
             "verification_uri": "http://localhost:5173/claim",
-            "verification_uri_complete": "http://localhost:5173/claim?code=WDJB-MJHT",
             "expires_in": expires,
             "interval": interval,
         }))
@@ -369,14 +385,14 @@ mod tests {
             t: Duration::ZERO,
             sleeps: vec![],
         };
-        let key = PublicKey::from_bytes([9; 32]);
+        let key = test_key(9);
         let mut out = Vec::new();
         let r = run(
             &http,
             &mut clock,
             &Request {
                 api_url: &srv.url,
-                public_key: &key,
+                identity: &key,
                 device_name: "alex's PC!",
             },
             &mut out,
@@ -417,13 +433,13 @@ mod tests {
         let rec = r.unwrap();
         assert_eq!(rec.agent_id, "agt_1");
         assert_eq!(rec.account_label, "alex@example.com");
-        assert!(out.contains("WDJB-MJHT") && out.contains("http://localhost:5173/claim"));
+        assert!(out.contains("http://localhost:5173/claim?code=WDJB-MJHT"));
         assert!(!out.contains("very-secret"), "poll secret must not be printed");
         assert_eq!(clock.sleeps, vec![5, 5, 10]);
         let seen = srv.seen.lock().unwrap();
         let reg: serde_json::Value = serde_json::from_slice(&seen[0].body).unwrap();
         assert_eq!(seen[0].path, "/agent/v1/claims");
-        assert_eq!(reg["public_key"], PublicKey::from_bytes([9; 32]).to_base64());
+        assert_eq!(reg["public_key"], test_key(9).public().to_base64());
         assert_eq!(reg["device_name"], "alexs PC");
         assert_eq!(seen[1].path, "/agent/v1/claims/AbCdEfGhIjKlMnOpQrStUv");
         assert_eq!(seen[1].authorization.as_deref(), Some("Bearer very-secret-poll-token"));
@@ -431,26 +447,31 @@ mod tests {
 
     #[test]
     fn approval_pages_must_be_on_the_api_site() {
-        let page = |uri: &str, complete: &str| {
+        let page = |uri: &str, code: String| {
             serde_json::to_vec(&serde_json::json!({
-                "claim_id": "Abc", "poll_secret": "s", "user_code": "WDJB\u{202e}-MJHT",
-                "verification_uri": uri, "verification_uri_complete": complete,
+                "claim_id": "Abc", "poll_secret": "s", "sealed_user_code": code, "verification_uri": uri,
                 "expires_in": 600, "interval": 1,
             }))
             .unwrap()
         };
         let http = UreqHttp::new(Duration::from_secs(5));
-        let key = PublicKey::from_bytes([9; 32]);
+        let key = test_key(9);
         let start_with = |body: Vec<u8>| {
             let srv = testserver::start(vec![(201, vec![], body)]);
-            let r = start(&http, &Request { api_url: &srv.url, public_key: &key, device_name: "x" });
+            let r = start(&http, &Request { api_url: &srv.url, identity: &key, device_name: "x" });
             r.map(|c| (c.user_code, c.verification_uri, c.verification_uri_complete))
         };
         // The test API is on 127.0.0.1, so its site is this computer.
-        let (code, uri, complete) = start_with(page("http://localhost:5173/claim", "https://evil.example/claim?code=x")).unwrap();
-        assert_eq!((code.as_str(), uri.as_str(), complete), ("WDJB-MJHT", "http://localhost:5173/claim", None));
+        let good = "http://localhost:5173/claim";
+        let (code, uri, complete) = start_with(page(good, sealed_code(&key, "WDJB-MJHT"))).unwrap();
+        assert_eq!((code.as_str(), uri.as_str(), complete.as_str()), ("WDJB-MJHT", good, "http://localhost:5173/claim?code=WDJB-MJHT"));
+        // For another agent, not a code, or not sealed at all.
+        for bad in [sealed_code(&test_key(8), "WDJB-MJHT"), sealed_code(&key, "WDJB\u{202e}-MJHT"), "WDJB-MJHT".into()] {
+            let e = start_with(page(good, bad)).err().unwrap();
+            assert!(e.to_string().contains("not for this agent"), "{e}");
+        }
         for bad in ["https://evil.example/claim", "http://127.0.0.1:1@evil.example/", "javascript:alert(1)", "http://localhost/\u{202e}x"] {
-            let e = start_with(page(bad, "http://localhost:5173/claim?code=x")).err().unwrap();
+            let e = start_with(page(bad, sealed_code(&key, "WDJB-MJHT"))).err().unwrap();
             assert!(e.to_string().contains("not on its own site"), "{bad}: {e}");
         }
     }
@@ -472,10 +493,10 @@ mod tests {
         let (r, ..) = run_script(vec![(429, vec![], b"{}".to_vec())]);
         assert_eq!(classify(&r.unwrap_err()), "busy");
         let http = UreqHttp::new(Duration::from_secs(2));
-        let key = PublicKey::from_bytes([9; 32]);
+        let key = test_key(9);
         let req = |u: &'static str| Request {
             api_url: u,
-            public_key: &key,
+            identity: &key,
             device_name: "x",
         };
         assert_eq!(classify(&start(&http, &req("http://api.example.com")).err().unwrap()), "bad_api_url");
@@ -489,7 +510,7 @@ mod tests {
             poll_secret: "s".into(),
             user_code: "c".into(),
             verification_uri: "u".into(),
-            verification_uri_complete: None,
+            verification_uri_complete: "u".into(),
             wait: Duration::from_secs(600),
             interval: 1,
         };

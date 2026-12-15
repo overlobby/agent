@@ -27,6 +27,7 @@ The code wins over it.
 | `handshake` | no | Noise IK initiator and responder (sans-IO) |
 | `poplist` | no | Signed PoP list |
 | `release` | no | Signed release file of the host app; format in the module docs |
+| `sealed` | no | The pairing code, readable only by the agent it is for; format in the module docs |
 
 Nothing in the crate opens sockets, reads clocks or draws randomness
 itself. Time comes in as values and randomness through `&mut dyn

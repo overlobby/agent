@@ -1,3 +1,4 @@
+import { createCipheriv, createHash, createHmac, createPublicKey, diffieHellman, generateKeyPairSync } from 'node:crypto'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { createSocket } from 'node:dgram'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -62,6 +63,32 @@ async function startAgent(popPort: number) {
   await until('the app page', () => spawnSync(OVERLOBBY, ['open', '--no-browser', ...args()]).status === 0)
 }
 
+/** The fake PoP knows every agent, so it starts only once this one is approved. */
+async function startPop() {
+  pop = spawn(
+    FAKE_POP,
+    [
+      'serve',
+      '--listen',
+      `127.0.0.1:${popPort}`,
+      '--key',
+      join(dir, 'pop.key'),
+      '--pop-id',
+      '1',
+      '--pool',
+      '198.51.100.7',
+      '--endpoint',
+      '1:tcp:25565:1:40001:minecraft-java:cozy-otter:example.test',
+      '--endpoint',
+      '2:udp:30001',
+    ],
+    { stdio: ['pipe', 'pipe', 'inherit'] },
+  )
+  let popOut = ''
+  pop.stdout!.on('data', (d: Buffer) => (popOut += d.toString()))
+  await until('the fake PoP', () => popOut.includes('ready'))
+}
+
 async function stopAgent() {
   if (!agent) return
   const a = agent
@@ -96,6 +123,22 @@ function udpPacket(src: string, sport: number, dst: string, dport: number, paylo
   return Buffer.concat([h, u, payload]).toString('hex')
 }
 
+/** The pairing code as the website sends it: only this agent can read it (crates/proto/src/sealed.rs). */
+function seal(agentKey: string, code: string): string {
+  const to = Buffer.from(agentKey, 'base64')
+  const spki = Buffer.from('302a300506032b656e032100', 'hex')
+  const { privateKey, publicKey } = generateKeyPairSync('x25519')
+  const e = publicKey.export({ format: 'der', type: 'spki' }).subarray(spki.length)
+  const secret = diffieHellman({ privateKey, publicKey: createPublicKey({ key: Buffer.concat([spki, to]), format: 'der', type: 'spki' }) })
+  const hash = (...b: Buffer[]) => createHash('blake2s256').update(Buffer.concat(b)).digest()
+  const mac = (k: Buffer, ...b: Buffer[]) => createHmac('blake2s256', k).update(Buffer.concat(b)).digest()
+  const name = Buffer.from('Noise_N_25519_ChaChaPoly_BLAKE2s')
+  const temp = mac(name, secret)
+  const cipher = createCipheriv('chacha20-poly1305', mac(temp, mac(temp, Buffer.from([1])), Buffer.from([2])), Buffer.alloc(12), { authTagLength: 16 })
+  cipher.setAAD(hash(hash(hash(name, Buffer.from('overlobby pairing code v1')), to), e), { plaintextLength: code.length })
+  return Buffer.concat([e, cipher.update(code), cipher.final(), cipher.getAuthTag()]).toString('base64')
+}
+
 /** `overlobby open --no-browser`: the link it prints. */
 function openLink(): string {
   const r = spawnSync(OVERLOBBY, ['open', '--no-browser', ...args()], { encoding: 'utf8' })
@@ -124,16 +167,19 @@ test.beforeAll(async () => {
       res.end(JSON.stringify(body))
     }
     if (req.method === 'POST' && req.url === '/agent/v1/claims') {
-      req.resume()
-      return json(201, {
-        claim_id: 'c_e2e',
-        poll_secret: 'e2e-poll-secret-never-shown',
-        user_code: CLAIM_CODE,
-        verification_uri: `http://127.0.0.1:${apiPort}/claim`,
-        verification_uri_complete: `http://127.0.0.1:${apiPort}/claim?code=${CLAIM_CODE}`,
-        expires_in: 600,
-        interval: 1,
-      })
+      let body = ''
+      req.on('data', (c: Buffer) => (body += c.toString()))
+      req.on('end', () =>
+        json(201, {
+          claim_id: 'c_e2e',
+          poll_secret: 'e2e-poll-secret-never-shown',
+          sealed_user_code: seal((JSON.parse(body) as { public_key: string }).public_key, CLAIM_CODE),
+          verification_uri: `http://127.0.0.1:${apiPort}/claim`,
+          expires_in: 600,
+          interval: 1,
+        }),
+      )
+      return
     }
     if (req.method === 'GET' && req.url === '/agent/v1/claims/c_e2e') {
       return json(200, approved ? { status: 'approved', agent_id: 'agt_e2e', account_label: ACCOUNT } : { status: 'pending' })
@@ -146,29 +192,6 @@ test.beforeAll(async () => {
   writeFileSync(join(dir, 'pop.key'), keys[0]!)
   writeFileSync(join(dir, 'pop.pub'), keys[1]!)
   popPort = await udpPort()
-  pop = spawn(
-    FAKE_POP,
-    [
-      'serve',
-      '--listen',
-      `127.0.0.1:${popPort}`,
-      '--key',
-      join(dir, 'pop.key'),
-      '--pop-id',
-      '1',
-      '--pool',
-      '198.51.100.7',
-      '--endpoint',
-      '1:tcp:25565:1:40001:minecraft-java:cozy-otter:example.test',
-      '--endpoint',
-      '2:udp:30001',
-    ],
-    { stdio: ['pipe', 'pipe', 'inherit'] },
-  )
-  let popOut = ''
-  pop.stdout!.on('data', (d: Buffer) => (popOut += d.toString()))
-  await until('the fake PoP', () => popOut.includes('ready'))
-
   uiPort = await tcpPort()
   writeFileSync(
     join(dir, 'agent.toml'),
@@ -258,6 +281,7 @@ test('setup runs through the app, then the PC is online', async ({ page, console
   await expectNoAxeViolations(page, 'real agent: setup code')
   await shotBoth(page, 'agent-setup-code')
 
+  await startPop()
   approved = true
   // The app follows by itself once the website approved.
   await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible()

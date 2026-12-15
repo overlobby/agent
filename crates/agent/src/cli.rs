@@ -254,7 +254,7 @@ pub fn main() -> anyhow::Result<()> {
                 &mut clock,
                 &claim::Request {
                     api_url: &url,
-                    public_key: &id.public(),
+                    identity: &id.keypair,
                     device_name: &name,
                 },
                 &mut std::io::stdout(),
@@ -501,7 +501,7 @@ pub(crate) fn run(a: RunArgs, paths: Paths, mut cfg: Config, start: Start) -> an
     let (is_root, claimed_elsewhere) = (crate::platform::is_root(), claimed_without_sudo(&paths));
     match &claim {
         Some(c) => tracing::info!(fingerprint = %fp, "claimed by {} (agent {})", c.account_label, c.agent_id),
-        None => tracing::info!(fingerprint = %fp, "agent key {}", id.public().to_base64()),
+        None => tracing::info!(fingerprint = %fp, "not claimed"),
     }
 
     let mut trusted_text = cfg.poplist.trusted_keys.clone();

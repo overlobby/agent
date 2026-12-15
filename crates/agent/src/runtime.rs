@@ -623,7 +623,7 @@ async fn run_async(s: Setup) -> anyhow::Result<()> {
             game_host: a.cfg.game_host.clone(),
             api_url: Some(a.cfg.api.resolve()),
             update: a.cfg.update.clone(),
-            public_key: a.identity.public(),
+            identity: a.identity.clone(),
             events: a.events.clone(),
             source: Arc::new(AgentSource(a.tx.clone(), a.paths.clone())),
             paired: a.paired.clone(),

@@ -646,7 +646,7 @@ async fn bug_report(ctx: &Ctx, body: Incoming) -> Resp {
     let doctor = ctx.doctor.clone();
     let checks = tokio::task::spawn_blocking(move || doctor()).await.unwrap_or_default();
     let claim = ctx.claim.view();
-    let (stat, key, api_url) = (ctx.stat.clone(), ctx.claim.public_key, ctx.claim.api_url());
+    let (stat, key, api_url) = (ctx.stat.clone(), ctx.claim.identity.public(), ctx.claim.api_url());
     let (events, _) = ctx.events.since(0, crate::local::events::CAPACITY);
     let sent = tokio::task::spawn_blocking(move || {
         let report = bugreport::Report {
@@ -870,7 +870,6 @@ pub(crate) mod tests {
     use super::*;
     use std::io::{Read, Write};
 
-    use overlobby_proto::keys::PublicKey;
 
     use crate::paths::Paths;
 
@@ -934,7 +933,7 @@ pub(crate) mod tests {
                 ..Default::default()
             },
             events.clone(),
-            ClaimFlow::new(paths(), None, PublicKey::from_bytes([1; 32]), events, Arc::default(), Arc::new(|_| {})),
+            ClaimFlow::new(paths(), None, crate::claim::test_key(1), events, Arc::default(), Arc::new(|_| {})),
             Arc::new(Vec::new),
         );
         c.sessions.lock().unwrap().push((TOKEN.into(), Instant::now()));
@@ -1231,7 +1230,7 @@ pub(crate) mod tests {
             game_host: None,
             api_url: None,
             update: crate::config::UpdateConfig::default(),
-            public_key: PublicKey::from_bytes([1; 32]),
+            identity: crate::claim::test_key(1),
             events,
             source: Arc::new(Fixed(snapshot(), Default::default())),
             paired: Arc::default(),
@@ -1258,7 +1257,7 @@ pub(crate) mod tests {
         let port = l.local_addr().unwrap().port();
         let api = crate::api::testserver::start(vec![(201, vec![], b"{\"id\":7}".to_vec())]);
         let mut c = ctx(port);
-        c.claim = ClaimFlow::new(paths(), Some(api.url.clone()), PublicKey::from_bytes([1; 32]), c.events.clone(), Arc::default(), Arc::new(|_| {}));
+        c.claim = ClaimFlow::new(paths(), Some(api.url.clone()), crate::claim::test_key(1), c.events.clone(), Arc::default(), Arc::new(|_| {}));
         tokio::spawn(serve(l, Arc::new(c)));
         let own = format!("Origin: http://127.0.0.1:{port}\r\nContent-Type: application/json\r\n");
         let send = |h: String, body: String| run(move || post(port, "/local/v1/bug-report", &h, &body));

@@ -685,3 +685,22 @@ fn signed_poplist() {
     );
     assert_eq!(signed.verify(&[key.verifying_key()]).unwrap(), list);
 }
+
+/// Read by the API's tests too: it seals the same bytes.
+#[test]
+fn sealed_pairing_code() {
+    struct Fixed;
+    impl overlobby_proto::rand::SecureRandom for Fixed {
+        fn fill(&mut self, dest: &mut [u8]) -> Result<(), overlobby_proto::rand::RandomError> {
+            dest.fill(0x42);
+            Ok(())
+        }
+    }
+    let key = overlobby_proto::keys::StaticSecret::from_bytes([7; 32]);
+    let sealed = overlobby_proto::sealed::seal(&key.public_key(), b"WDJB-MJHT-KQRS", &mut Fixed).unwrap();
+    check_hex(
+        "sealed_pairing_code",
+        "\"WDJB-MJHT-KQRS\" sealed for private key 07 x32, with one-use private key 42 x32",
+        &sealed,
+    );
+}

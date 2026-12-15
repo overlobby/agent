@@ -62,6 +62,8 @@ pub mod poplist;
 pub mod rand;
 #[cfg(feature = "std")]
 pub mod release;
+#[cfg(feature = "std")]
+pub mod sealed;
 
 /// Compiles and runs the examples in `README.md` as doc tests.
 #[cfg(all(doctest, feature = "std"))]

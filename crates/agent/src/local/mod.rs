@@ -79,7 +79,7 @@ pub struct Setup {
     pub game_host: Option<String>,
     pub api_url: Option<String>,
     pub update: crate::config::UpdateConfig,
-    pub public_key: overlobby_proto::keys::PublicKey,
+    pub identity: overlobby_proto::keys::StaticKeypair,
     pub events: events::EventLog,
     pub source: Arc<dyn server::Source>,
     pub paired: Arc<std::sync::atomic::AtomicBool>,
@@ -136,7 +136,7 @@ pub fn start(s: Setup) -> anyhow::Result<Running> {
     };
     let stat = views::Static {
         device_name: claimflow_device_name(),
-        fingerprint: crate::identity::fingerprint(&s.public_key),
+        fingerprint: crate::identity::fingerprint(&s.identity.public()),
         config_file: s.paths.config.display().to_string(),
         config_path: s.paths.config.clone(),
         // The Windows service may only read agent.toml (service.rs). On
@@ -148,7 +148,7 @@ pub fn start(s: Setup) -> anyhow::Result<Running> {
         boost: has_boost(&s.paths).then(|| s.paths.clone()),
         updates: crate::update::Watch::start(&s.paths, &s.update),
     };
-    let claim = claimflow::ClaimFlow::new(s.paths.clone(), s.api_url, s.public_key, s.events.clone(), s.paired, s.on_claimed);
+    let claim = claimflow::ClaimFlow::new(s.paths.clone(), s.api_url, s.identity, s.events.clone(), s.paired, s.on_claimed);
     let doctor_paths = s.paths.clone();
     let ctx = server::Ctx::new(
         port,

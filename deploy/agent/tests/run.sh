@@ -58,7 +58,7 @@ say "Compose up"
 check "compose up" dc up -d
 sleep 5
 logs="$(dc logs overlobby 2>&1)"
-check "agent created its key in the volume" has "$logs" "agent key"
+check "agent created its key in the volume" has "$logs" "created a new agent identity"
 check "agent says it is not claimed" has "$logs" "not claimed yet"
 check "agent starts with the built-in PoP list" has "$logs" "agent started"
 check "agent keeps running" is_eq \

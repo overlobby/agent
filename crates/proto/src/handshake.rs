@@ -403,7 +403,7 @@ pub fn negotiate_version(offered: VersionSet) -> Option<u8> {
 // ---------------------------------------------------------------------------
 // snow plumbing: a resolver whose RNG hands out 32 bytes injected by us.
 
-type Slot = Arc<Mutex<Option<Zeroizing<[u8; 32]>>>>;
+pub(crate) type Slot = Arc<Mutex<Option<Zeroizing<[u8; 32]>>>>;
 
 struct SlotRandom(Slot);
 
@@ -419,7 +419,7 @@ impl Random for SlotRandom {
     }
 }
 
-struct SlotResolver(Slot);
+pub(crate) struct SlotResolver(pub(crate) Slot);
 
 impl CryptoResolver for SlotResolver {
     fn resolve_rng(&self) -> Option<Box<dyn Random>> {
@@ -436,7 +436,7 @@ impl CryptoResolver for SlotResolver {
     }
 }
 
-fn fill_slot(slot: &Slot, rng: &mut dyn SecureRandom) -> Result<(), HandshakeError> {
+pub(crate) fn fill_slot(slot: &Slot, rng: &mut dyn SecureRandom) -> Result<(), HandshakeError> {
     let bytes = Zeroizing::new(crate::rand::array::<32>(rng)?);
     let mut guard = slot.lock().map_err(|_| HandshakeError::Random)?;
     *guard = Some(bytes);
