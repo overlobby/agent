@@ -2,7 +2,7 @@
 //! `SessionInfo`, merged with local targets that only this machine's config
 //! may set. The merged table is cached so the agent can show it offline.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::net::{Ipv4Addr, SocketAddrV4, ToSocketAddrs};
 
 use overlobby_proto::control::{EndpointRecord, TunnelList};
@@ -45,6 +45,9 @@ pub struct Local {
     /// What the host confirmed with the target; `None`: nothing is known
     /// beyond the target, so only [`MAX_LOCAL_PORTS`] holds.
     pub pin: Option<Pin>,
+    /// The local ports of its extra ports, by profile. One that is not here
+    /// is on its usual port, if it has one.
+    pub extras: BTreeMap<String, u16>,
 }
 
 /// The ports the host agreed to when it set a target: how many on each
@@ -80,9 +83,9 @@ impl Pin {
     /// What a tunnel's views (as the app shows them) expose, for saving
     /// with the port the host chose (`local/port.rs`).
     pub fn of(views: &[&TunnelView]) -> Self {
-        let first = views.iter().filter(|v| !v.hostname_routed).filter_map(|v| v.public_port()).min();
+        let first = views.iter().filter(|v| !v.hostname_routed && !v.extra).filter_map(|v| v.public_port()).min();
         let mut pin = Self::default();
-        for v in views {
+        for v in views.iter().filter(|v| !v.extra) {
             let proto = if v.proto == "tcp" { PROTO_TCP } else { PROTO_UDP };
             let end = match (v.hostname_routed, v.public_port(), first) {
                 (false, Some(p), Some(f)) => u32::from(p.saturating_sub(f)) + u32::from(v.port_count.max(1)),
@@ -217,6 +220,7 @@ pub fn locals_from_config(cfg: &Config) -> HashMap<u64, Local> {
                     tcp: t.tcp_ports.unwrap_or(0).min(MAX_LOCAL_PORTS),
                     udp: t.udp_ports.unwrap_or(0).min(MAX_LOCAL_PORTS),
                 }),
+                extras: t.extra_ports.iter().map(|(p, port)| (p.clone(), port.get())).collect(),
             },
         );
     }
@@ -265,10 +269,15 @@ impl Table {
         l.target.replace(target)
     }
 
+    /// Sets the local port of one of a tunnel's extra ports.
+    pub fn set_extra(&mut self, id: u64, profile: &str, port: u16) {
+        self.locals.entry(id).or_default().extras.insert(profile.into(), port);
+    }
+
     /// The ports tunnel `id` exposes in the list now, from its first one.
     pub fn shape(&self, id: u64) -> Pin {
         let mut pin = Pin::default();
-        for e in self.list.endpoints.iter().filter(|e| e.tunnel_id == id) {
+        for e in self.list.endpoints.iter().filter(|e| e.tunnel_id == id && !e.is_extra()) {
             let end = if e.is_hostname_routed() { 1 } else { self.offset_from_first(e) + u32::from(e.port_count.max(1)) };
             pin.widen(e.proto, end);
         }
@@ -283,10 +292,12 @@ impl Table {
         }
     }
 
-    /// The PROXY header tunnel `id` gets on `proto`.
-    fn proxy(&self, id: u64, proto: u8) -> ProxyProtocol {
-        match self.locals.get(&id) {
-            Some(l) if proto == PROTO_TCP => l.proxy,
+    /// The PROXY header the server behind an endpoint gets. It is the
+    /// game's setting, and an extra port is another server.
+    fn proxy(&self, e: &EndpointRecord) -> ProxyProtocol {
+        match self.locals.get(&e.tunnel_id) {
+            _ if e.is_extra() => ProxyProtocol::Off,
+            Some(l) if e.proto == PROTO_TCP => l.proxy,
             Some(l) => l.proxy_udp.into(),
             None => ProxyProtocol::Off,
         }
@@ -321,7 +332,7 @@ impl Table {
         if e.is_hostname_routed() {
             return 0;
         }
-        let own = self.list.endpoints.iter().filter(|o| o.tunnel_id == e.tunnel_id && !o.is_hostname_routed());
+        let own = self.list.endpoints.iter().filter(|o| o.tunnel_id == e.tunnel_id && !o.is_hostname_routed() && !o.is_extra());
         let first = own.map(|o| o.public_port).min().unwrap_or(e.public_port);
         u32::from(e.public_port.saturating_sub(first))
     }
@@ -342,10 +353,39 @@ impl Table {
         Some((port, profile_default(e.proto, port)?))
     }
 
+    /// Where an extra port goes: the computer its game is on, and there the
+    /// port the host set, or the usual one of a built-in extra. The PoP can
+    /// name no other port, so it reaches nothing the host did not choose.
+    fn extra_target(&self, e: &EndpointRecord, offset: u16) -> Result<(Ipv4Addr, u16, Option<Ms>), Option<Skip>> {
+        let id = e.profile.as_str();
+        let t = transport(e.proto).ok_or(None)?;
+        let usual = overlobby_profiles::builtin().get(id).and_then(|p| p.extra_port(t)).filter(|_| offset == 0);
+        let usual = usual.ok_or(Some(Skip::NoLocalTarget))?;
+        let local = self.locals.get(&e.tunnel_id);
+        let port = local.and_then(|l| l.extras.get(id).copied()).unwrap_or(usual.port);
+        if port == 0 {
+            return Err(Some(Skip::NoLocalTarget));
+        }
+        let addr = match local.and_then(|l| l.target.as_ref().map(|t| (l, t))) {
+            Some((l, t)) => l.addr.ok_or_else(|| Some(Skip::Unresolved(t.host.clone())))?,
+            None => self.default_host()?,
+        };
+        Ok((addr, port, usual.udp_idle.map(|d| d.as_millis() as Ms)))
+    }
+
+    /// Where the games without a local target are.
+    fn default_host(&self) -> Result<Ipv4Addr, Option<Skip>> {
+        match &self.game_host {
+            None => Ok(Ipv4Addr::LOCALHOST),
+            Some(h) => h.addr.ok_or_else(|| Some(Skip::NoGameHost(h.name.clone()))),
+        }
+    }
+
     pub fn route(&self, dst: Ipv4Addr, proto: u8, port: u16) -> Result<Route, Option<Skip>> {
         let (e, offset) = self.endpoint(dst, proto, port).ok_or(None)?;
         let local = self.locals.get(&e.tunnel_id);
         let (addr, local_port, idle) = match local.and_then(|l| l.target.as_ref().map(|t| (l, t))) {
+            _ if e.is_extra() => self.extra_target(e, offset)?,
             Some((l, t)) => {
                 let a = l.addr.ok_or_else(|| Some(Skip::Unresolved(t.host.clone())))?;
                 let offset = self.offset_from_first(e) + u32::from(offset);
@@ -362,11 +402,7 @@ impl Table {
                 // PoP says the tunnel has, and only on this machine or the
                 // one the host named in its environment.
                 let (port, idle) = self.default_port(e, offset).ok_or(Some(Skip::NoLocalTarget))?;
-                let addr = match &self.game_host {
-                    None => Ipv4Addr::LOCALHOST,
-                    Some(h) => h.addr.ok_or_else(|| Some(Skip::NoGameHost(h.name.clone())))?,
-                };
-                (addr, port, local.and_then(|l| l.udp_idle_ms).or(idle))
+                (self.default_host()?, port, local.and_then(|l| l.udp_idle_ms).or(idle))
             }
         };
         if proto == PROTO_UDP && local_port == BEDROCK_LAN_PORT {
@@ -376,7 +412,7 @@ impl Table {
             tunnel_id: e.tunnel_id,
             public: SocketAddrV4::new(dst, port),
             local: SocketAddrV4::new(addr, local_port),
-            proxy: self.proxy(e.tunnel_id, proto),
+            proxy: self.proxy(e),
             udp_idle_ms: idle.unwrap_or(self.default_udp_idle_ms),
             guarded: proto == PROTO_TCP && !e.is_hostname_routed(),
             bedrock_play: proto == PROTO_UDP && is_bedrock(e),
@@ -412,7 +448,8 @@ impl Table {
                 profile: e.profile.as_str().to_string(),
                 mesh: e.mesh(),
                 proxy_v2_hint: e.proxy_v2_hint(),
-                proxy: self.proxy(e.tunnel_id, e.proto),
+                proxy: self.proxy(e),
+                extra: e.is_extra(),
                 local,
                 note,
             });
@@ -447,6 +484,10 @@ pub struct TunnelView {
     /// The PROXY header this machine's config asks for.
     #[serde(default)]
     pub proxy: ProxyProtocol,
+    /// An extra port of the tunnel, such as a voice mod's; `profile` is then
+    /// the extra's.
+    #[serde(default)]
+    pub extra: bool,
     pub local: Option<String>,
     pub note: Option<String>,
 }
@@ -459,7 +500,7 @@ struct CacheFile {
 
 /// How many ports a tunnel's views span, counted from its first public port.
 pub fn port_span(views: &[&TunnelView]) -> u16 {
-    let own = || views.iter().filter(|v| !v.hostname_routed).filter_map(|v| Some((v.public_port()?, v.port_count.max(1))));
+    let own = || views.iter().filter(|v| !v.hostname_routed && !v.extra).filter_map(|v| Some((v.public_port()?, v.port_count.max(1))));
     let last = own().map(|(p, n)| p.saturating_add(n - 1)).max();
     last.zip(own().map(|(p, _)| p).min()).map_or(1, |(last, first)| last.saturating_sub(first).saturating_add(1))
 }
@@ -502,6 +543,7 @@ mod tests {
                 proxy_udp: UdpProxyProtocol::Off,
                 udp_idle_ms: Some(5000),
                 pin: None,
+                extras: BTreeMap::new(),
             },
         );
         let mut t = Table::new(locals, 120_000);
@@ -651,7 +693,7 @@ mod tests {
         assert!(t.named_hosts().is_empty());
         for (id, target) in [(5, "localhost:1"), (6, "game:25565")] {
             let target = Some(LocalTarget::parse(target).unwrap());
-            t.locals.insert(id, Local { target, addr: None, proxy: ProxyProtocol::Off, proxy_udp: UdpProxyProtocol::Off, udp_idle_ms: None, pin: None });
+            t.locals.insert(id, Local { target, addr: None, proxy: ProxyProtocol::Off, proxy_udp: UdpProxyProtocol::Off, udp_idle_ms: None, pin: None, extras: BTreeMap::new() });
         }
         assert_eq!(t.named_hosts(), vec![(Some(6), "game".to_string())]);
         t.game_host = Some(GameHost::look_up("192.168.1.20"));
@@ -780,6 +822,7 @@ mod tests {
             mesh: false,
             proxy_v2_hint: false,
             proxy: ProxyProtocol::Off,
+            extra: false,
             local: None,
             note: None,
         };
@@ -800,5 +843,57 @@ mod tests {
         assert!(profile_default(PROTO_TCP, 25565).is_some());
         assert!(profile_default(PROTO_TCP, 22).is_none());
         assert!(profile_default(1, 25565).is_none());
+    }
+
+    /// A voice mod next to Minecraft, and a generic port next to a game with
+    /// a port of its own.
+    #[test]
+    fn an_extra_port_has_a_local_port_of_its_own() {
+        use overlobby_proto::control::ENDPOINT_EXTRA;
+        let ep = |tunnel_id, proto, public_port, alias_port, flags, profile| EndpointRecord {
+            alias_port,
+            flags,
+            profile: overlobby_proto::control::FixedText::lossy(profile),
+            ..EndpointRecord::new(tunnel_id, 1, proto, public_port, 1)
+        };
+        let pool: Ipv4Addr = "198.51.100.1".parse().unwrap();
+        let mut t = Table::new(HashMap::new(), 120_000);
+        t.list = TunnelList {
+            endpoints: vec![
+                ep(2, PROTO_TCP, 25565, 40001, ENDPOINT_HOSTNAME_ROUTED, "minecraft-java"),
+                ep(2, PROTO_UDP, 30500, 0, ENDPOINT_EXTRA, "simple-voice-chat"),
+                // Below and above the game's ports, and not counted with them.
+                ep(3, PROTO_UDP, 30100, 0, ENDPOINT_EXTRA, "generic-udp"),
+                ep(3, PROTO_UDP, 31000, 0, 0, "valheim"),
+                ep(3, PROTO_TCP, 31001, 0, ENDPOINT_EXTRA, "generic-tcp"),
+                // No extra of ours: a PoP cannot reach a game's port this way.
+                ep(3, PROTO_TCP, 31002, 0, ENDPOINT_EXTRA, "terraria"),
+            ],
+            pools: vec![PoolAddress { pool_id: 1, addr: pool }],
+            ..Default::default()
+        };
+        let at = |t: &Table, proto, port| t.route(pool, proto, port).map(|r| r.local.to_string());
+        let no = || Err(Some(Skip::NoLocalTarget));
+        assert_eq!(at(&t, PROTO_UDP, 30500), Ok("127.0.0.1:24454".into()), "its usual port");
+        assert_eq!(at(&t, PROTO_UDP, 31000), Ok("127.0.0.1:2456".into()), "the game's is the same as without");
+        assert_eq!((at(&t, PROTO_UDP, 30100), at(&t, PROTO_TCP, 31001), at(&t, PROTO_TCP, 31002)), (no(), no(), no()));
+
+        // It is where its game is. The game's port and settings are not its.
+        t.set_local(2, LocalTarget::parse("192.168.1.20:25570").unwrap());
+        t.set_local(3, LocalTarget::parse("127.0.0.1:2500").unwrap());
+        t.set_proxy(3, ProxySetting::Udp(UdpProxyProtocol::V2));
+        assert_eq!(t.locals[&2].pin, Some(Pin { tcp: 1, udp: 0 }));
+        assert_eq!(at(&t, PROTO_UDP, 30500), Ok("192.168.1.20:24454".into()));
+        t.set_extra(2, "simple-voice-chat", 24455);
+        t.set_extra(3, "generic-udp", 9987);
+        t.set_extra(3, "terraria", 22);
+        assert_eq!(at(&t, PROTO_UDP, 30500), Ok("192.168.1.20:24455".into()));
+        assert_eq!(at(&t, PROTO_UDP, 30100), Ok("127.0.0.1:9987".into()));
+        assert_eq!((at(&t, PROTO_TCP, 31001), at(&t, PROTO_TCP, 31002)), (no(), no()), "each transport's own, and never a game's");
+        assert_eq!(at(&t, PROTO_UDP, 31000), Ok("127.0.0.1:2500".into()));
+        assert_eq!(t.route(pool, PROTO_UDP, 30100).unwrap().proxy, ProxyProtocol::Off);
+        assert_eq!(t.route(pool, PROTO_UDP, 31000).unwrap().proxy, ProxyProtocol::V2);
+        let views = t.describe();
+        assert_eq!(port_span(&views.iter().filter(|v| v.tunnel_id == 3).collect::<Vec<_>>()), 1);
     }
 }

@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'r
 import { Link } from 'react-router'
 import { LocalApiError } from '../api/client.ts'
 import { useSetPort, useSetProxy } from '../api/queries.ts'
-import type { Port, ProxyVersion, Server, Status } from '../api/types.ts'
+import type { Extra, Port, ProxyVersion, Server, Status } from '../api/types.ts'
 import { portOf } from '../fix.ts'
-import { headline, portError, proxyError } from '../words.ts'
+import { extraName, headline, portError, proxyError } from '../words.ts'
 import { Button, Copy, Item, Notice } from './bits.tsx'
 
 // Shared by the list of games and a game's own page.
@@ -31,8 +31,16 @@ export function NotOnline({ status }: { status: Status }) {
   )
 }
 
-/** The port of the host's server. Changing it puts a box where the value was: the row keeps its size. */
-export function LocalPort({ server, configFile, open, setOpen }: { server: Server; configFile: string; open: boolean; setOpen: (open: boolean) => void }) {
+/** The game's extra ports, and where each one leads on this computer. */
+export function ExtraPorts({ server, configFile }: { server: Server; configFile: string }) {
+  const [open, setOpen] = useState<string | null>(null)
+  return server.extras.map((e) => (
+    <LocalPort key={e.profile} server={server} extra={e} configFile={configFile} open={open === e.profile} setOpen={(on) => setOpen(on ? e.profile : null)} />
+  ))
+}
+
+/** The port of the host's server, or of an extra port. Changing it puts a box where the value was: the row keeps its size. */
+export function LocalPort({ server, extra, configFile, open, setOpen }: { server: Server; extra?: Extra; configFile: string; open: boolean; setOpen: (open: boolean) => void }) {
   const button = useRef<HTMLButtonElement>(null)
   const was = useRef(false)
   const [saved, setSaved] = useState(false)
@@ -45,6 +53,7 @@ export function LocalPort({ server, configFile, open, setOpen }: { server: Serve
     return (
       <PortForm
         server={server}
+        extra={extra}
         configFile={configFile}
         close={(done) => {
           setSaved(done)
@@ -53,17 +62,19 @@ export function LocalPort({ server, configFile, open, setOpen }: { server: Serve
       />
     )
   }
-  const words = server.local_target ? 'Change port' : 'Set port'
+  const target = (extra ?? server).local_target
+  const words = target ? 'Change port' : 'Set port'
+  const name = extra && extraName(extra)
   return (
     <Item
-      label="Runs on"
+      label={name ?? 'Runs on'}
       action={
-        <button ref={button} type="button" className="btn btn--plain" onClick={() => setOpen(true)}>
+        <button ref={button} type="button" className="btn btn--plain" aria-label={name && `${words} of ${name}`} onClick={() => setOpen(true)}>
           {words}
         </button>
       }
     >
-      {server.local_target ?? 'Not set'}
+      {target ?? 'Not set'}
       <span className="sr" role="status">
         {saved ? 'Port saved.' : ''}
       </span>
@@ -71,12 +82,14 @@ export function LocalPort({ server, configFile, open, setOpen }: { server: Serve
   )
 }
 
-function PortForm({ server, configFile, close }: { server: Server; configFile: string; close: (saved: boolean) => void }) {
-  const needs = server.needs_port
-  const [text, setText] = useState(portOf(server.local_target) || (needs ? String(needs) : ''))
+function PortForm({ server, extra, configFile, close }: { server: Server; extra?: Extra; configFile: string; close: (saved: boolean) => void }) {
+  const needs = extra ? null : server.needs_port
+  const name = extra && extraName(extra)
+  const id = extra ? `port-${extra.profile}` : 'port'
+  const [text, setText] = useState(portOf((extra ?? server).local_target) || (needs ? String(needs) : ''))
   const [invalid, setInvalid] = useState(false)
   const save = useSetPort()
-  const count = server.port_span
+  const count = extra ? 1 : server.port_span
   const highest = 65536 - count
   const typed = /^\d{1,5}$/.test(text.trim()) ? Number(text) : 0
   const port = typed <= highest ? typed : 0
@@ -84,7 +97,7 @@ function PortForm({ server, configFile, close }: { server: Server; configFile: s
   const submit = (e: SubmitEvent) => {
     e.preventDefault()
     setInvalid(!port)
-    if (port) save.mutate({ id: server.id, port }, { onSuccess: () => close(true) })
+    if (port) save.mutate({ id: server.id, port, ...(extra && { extra: extra.profile }) }, { onSuccess: () => close(true) })
   }
   // One short note, beside the box: the row must not grow when it opens.
   const note = needs
@@ -93,18 +106,18 @@ function PortForm({ server, configFile, close }: { server: Server; configFile: s
       ? port
         ? `Uses ${port} to ${port + count - 1}`
         : ''
-      : server.players_online
+      : server.players_online && !extra
         ? 'Players may have to rejoin.'
         : ''
   return (
     <form className="item" onSubmit={submit} noValidate>
-      <label className="item__name" htmlFor="port">
-        Runs on
+      <label className="item__name" htmlFor={id}>
+        {name ?? 'Runs on'}
       </label>
       <div className="item__value item__value--edit">
         <input
-          id="port"
-          aria-label={count > 1 ? 'First port your server uses' : 'Port your server uses'}
+          id={id}
+          aria-label={name ? `Port of ${name}` : count > 1 ? 'First port your server uses' : 'Port your server uses'}
           className="input"
           inputMode="numeric"
           autoComplete="off"
@@ -114,17 +127,17 @@ function PortForm({ server, configFile, close }: { server: Server; configFile: s
           onKeyDown={(e) => {
             if (e.key === 'Escape') close(false)
           }}
-          aria-describedby={failed ? 'port-error' : invalid || note ? 'port-note' : undefined}
+          aria-describedby={failed ? `${id}-error` : invalid || note ? `${id}-note` : undefined}
           aria-invalid={invalid || failed !== null}
           autoFocus
           onFocus={(e) => e.target.select()}
         />
         {invalid ? (
-          <span id="port-note" role="alert" className="item__hint is-bad">
+          <span id={`${id}-note`} role="alert" className="item__hint is-bad">
             Type a port from 1 to {highest}.
           </span>
         ) : note ? (
-          <span id="port-note" className="item__hint">
+          <span id={`${id}-note`} className="item__hint">
             {note}
           </span>
         ) : null}
@@ -139,10 +152,10 @@ function PortForm({ server, configFile, close }: { server: Server; configFile: s
       </div>
       {failed ? (
         <div className="item__more">
-          <p id="port-error" role="alert" className="is-bad">
+          <p id={`${id}-error`} role="alert" className="is-bad">
             {portError(failed)}
           </p>
-          {failed === 'save_failed' ? <LocalPortHelp server={server} configFile={configFile} summary="Show how" /> : null}
+          {failed === 'save_failed' ? <LocalPortHelp server={server} extra={extra} configFile={configFile} summary="Show how" /> : null}
         </div>
       ) : null}
     </form>
@@ -150,10 +163,10 @@ function PortForm({ server, configFile, close }: { server: Server; configFile: s
 }
 
 /** How to change the port by hand, where the host app may not change its own settings file. */
-function LocalPortHelp({ server, configFile, summary }: { server: Server; configFile: string; summary: string }) {
+function LocalPortHelp({ server, extra, configFile, summary }: { server: Server; extra?: Extra; configFile: string; summary: string }) {
   return (
-    <ByHand server={server} configFile={configFile} summary={summary} line={'local = "127.0.0.1:PORT"'}>
-      Put this in the settings file, with your server’s port in place of PORT. If this game is already in there, change its “local” line.
+    <ByHand server={server} configFile={configFile} summary={summary} line={extra ? `extra_ports = { ${extra.profile} = PORT }` : 'local = "127.0.0.1:PORT"'}>
+      Put this in the settings file, with your {extra ? 'mod' : 'server'}’s port in place of PORT. If this game is already in there, change its “{extra ? 'extra_ports' : 'local'}” line.
     </ByHand>
   )
 }

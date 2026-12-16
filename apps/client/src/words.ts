@@ -1,6 +1,6 @@
 import { formatPercent, lossQuality, type PingQuality } from './ui/index.ts'
 import { placeName } from './places.ts'
-import type { AgentEvent, Boost, BoostPlace, Check, KnownGame, Location, OverallState, Port, Server, Status } from './api/types.ts'
+import type { AgentEvent, Boost, BoostPlace, Check, Extra, KnownGame, Location, OverallState, Port, Server, Status } from './api/types.ts'
 
 // Every sentence the app shows about the host app's state, in one place.
 // Voice: a 12-year-old must understand each line:
@@ -98,6 +98,8 @@ export function portError(code: string): string {
       return 'The host app isn’t allowed to change its settings file here. You can do it yourself.'
     case 'unknown_server':
       return 'This game isn’t on this computer any more.'
+    case 'unknown_extra':
+      return 'This port was removed.'
     case 'stopped':
       return 'The host app isn’t running. Start it, then try again.'
     case 'stopping':
@@ -106,6 +108,11 @@ export function portError(code: string): string {
     default:
       return 'The port didn’t change. Try again.'
   }
+}
+
+/** An extra port by what uses it. One without a mod we know goes by its protocol, as on the website. */
+export function extraName(e: Pick<Extra, 'profile' | 'name' | 'protocols'>): string {
+  return e.profile.startsWith('generic-') || !e.name ? `Other (${e.protocols.map((p) => p.toUpperCase()).join(' + ')})` : e.name
 }
 
 /** Why PROXY protocol wasn't changed, and what to do. */

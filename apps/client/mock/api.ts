@@ -77,7 +77,7 @@ export class MockAgent {
   /** Nothing answers, and nothing closes. */
   hanging = false
   claim: Claim = { ...fx.IDLE_CLAIM }
-  /** Ports set in the app, by server id. */
+  /** Ports set in the app, by server id, and by server id and profile for an extra port. */
   ports = new Map<string, number>()
   /** Boost routing, once switched in the app. */
   boost: boolean | null = null
@@ -211,12 +211,17 @@ export class MockAgent {
         if (this.busy) return STOPPING
         const server = this.servers().find((x) => typeof v.id === 'string' && x.id === v.id)
         if (!server) return err(404, 'unknown_server')
+        if (v.extra !== undefined && !server.extras.some((e) => e.profile === v.extra)) return err(404, 'unknown_extra')
         const port = typeof v.port === 'number' && Number.isInteger(v.port) && v.port > 0 && v.port <= 65535 ? v.port : 0
-        const count = Math.max(1, ...server.ports.map((p) => p.count))
+        const count = v.extra ? 1 : Math.max(1, ...server.ports.map((p) => p.count))
         const last = port + count - 1
         if (port === 0 || last > 65535) return err(422, 'bad_port', 'Choose a port between 1 and 65535.')
         if (this.ownPort >= port && this.ownPort <= last) return err(422, 'own_port', 'Overlobby itself uses this port.')
         if (this.readOnly) return err(409, 'save_failed')
+        if (v.extra) {
+          this.ports.set(`${server.id} ${String(v.extra)}`, port)
+          return ok({ id: server.id, extra: v.extra, port })
+        }
         this.ports.set(server.id, port)
         return ok({ id: server.id, local_target: `127.0.0.1:${port}` })
       }
@@ -292,7 +297,11 @@ export class MockAgent {
   private servers() {
     return fx.servers(this.scenario).map((s): Server => {
       const port = this.ports.get(s.id)
-      const x = { ...s, ports: s.ports.map((p) => ({ ...p, proxy_protocol: this.proxies.get(`${s.id} ${p.protocol}`) ?? p.proxy_protocol })) }
+      const extras = s.extras.map((e) => {
+        const own = this.ports.get(`${s.id} ${e.profile}`)
+        return own ? { ...e, local_target: `127.0.0.1:${own}` } : e
+      })
+      const x = { ...s, extras, ports: s.ports.map((p) => ({ ...p, proxy_protocol: this.proxies.get(`${s.id} ${p.protocol}`) ?? p.proxy_protocol })) }
       return port ? { ...x, local_target: `127.0.0.1:${port}`, ...(x.problem === 'not_connected' ? {} : { state: 'ready', problem: null, server_running: true }) } : x
     })
   }

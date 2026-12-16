@@ -7,7 +7,7 @@
 // without a PoP; browser/agent.spec.ts checks the same view against the
 // real agent.
 
-import type { AgentEvent, BoostWay, Check, Claim, Connections, Games, Location, LocationChoice, LocationHistory, PlayerDetail, PlayerHistory, Server, Status } from '../src/api/types.ts'
+import type { AgentEvent, BoostWay, Check, Claim, Connections, Extra, Games, Location, LocationChoice, LocationHistory, PlayerDetail, PlayerHistory, Server, Status } from '../src/api/types.ts'
 
 export const SCENARIOS = [
   'online',
@@ -112,6 +112,7 @@ const minecraft: Server = {
   ports: [{ protocol: 'tcp', public: '198.51.100.7:25565', count: 1, proxy_protocol: 'off' }],
   needs_port: null,
   port_span: 1,
+  extras: [],
 }
 
 const terraria: Server = {
@@ -129,6 +130,7 @@ const terraria: Server = {
   ports: [{ protocol: 'tcp', public: '198.51.100.7:7777', count: 1, proxy_protocol: 'off' }],
   needs_port: null,
   port_span: 1,
+  extras: [],
 }
 
 /** A player as the agent sends one: everything unknown but the id. */
@@ -154,6 +156,11 @@ const livePlayers: PlayerDetail[] = [
   player({ id: 'p-4', ping_ms: 47, via: [1], entry_name: 'Amsterdam', ping_age_s: 2100, ping_at_join: true, connected_for_s: 2100 }),
 ]
 
+const extras: Extra[] = [
+  { profile: 'simple-voice-chat', name: 'Simple Voice Chat', protocols: ['udp'], address: 'cozy-otter.example.gg:58240', local_target: '127.0.0.1:24454' },
+  { profile: 'generic-tcp', name: 'Generic TCP', protocols: ['tcp'], address: 'cozy-otter.example.gg:41877', local_target: null },
+]
+
 export function servers(s: Scenario): Server[] {
   switch (s) {
     case 'online':
@@ -161,7 +168,7 @@ export function servers(s: Scenario): Server[] {
       return [minecraft, terraria]
     case 'live_route':
       return [
-        { ...minecraft, players_online: 4, players: livePlayers, local_ping_ms: 0.3 },
+        { ...minecraft, players_online: 4, players: livePlayers, local_ping_ms: 0.3, extras },
         { ...terraria, players: [] },
       ]
     case 'backup_route':

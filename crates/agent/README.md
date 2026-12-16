@@ -268,6 +268,8 @@ local = "127.0.0.1:25565"
 proxy_protocol = "off"   # "v1" or "v2": send a PROXY header on each TCP connection
 # proxy_protocol_udp = "v2"  # the same on every UDP datagram, v2 only; 28 bytes each
 # udp_idle_secs = 120    # forget a quiet UDP player after this long
+# extra_ports = { simple-voice-chat = 24455 }  # where its extra ports lead on the same
+                         # computer, by profile. Without one: the mod's usual port.
 # tcp_ports = 1          # how many TCP and UDP ports players may reach, counted
 # udp_ports = 0          # from `local`'s. The app writes both when you set a port.
                          # With neither line: 64 of each. With one: none of the other.
@@ -387,7 +389,7 @@ The page polls every 2 seconds (no SSE, so the token never goes in a URL).
 | `GET website` | Whether our website answers, which tells a network that blocks us from no internet. |
 | `GET claim`, `POST claim`, `POST claim/cancel` | Pairing. |
 | `GET servers/players?id=1042&limit=50` | Who played there in the last 7 days: real IP, from when to when, the last seen first, and whether they are banned. Connections under 10 seconds are left out: they are server lists asking for the status. Kept in `state/player-history.txt` (`src/playerlog.rs`), never sent anywhere, and not in bug reports. |
-| `POST servers/port` `{"id": "1042", "port": 25566}` | Changes the port a server uses here: the settings file first, then the running agent. It takes no host, so the page can never point a tunnel at the rest of the network. The Windows service saves it in `state\ports.toml` instead. Where the file is not the agent's to change (a container, a Linux system service), it changes nothing and the page shows the lines to add by hand. |
+| `POST servers/port` `{"id": "1042", "port": 25566}` | Changes the port a server uses here, or with `"extra": "simple-voice-chat"` where that extra port leads: the settings file first, then the running agent. It takes no host, so the page can never point a tunnel at the rest of the network. The Windows service saves it in `state\ports.toml` instead. Where the file is not the agent's to change (a container, a Linux system service), it changes nothing and the page shows the lines to add by hand. |
 | `POST servers/proxy-protocol` `{"id": "1042", "tcp": "v2"}`, or `"udp"` | Changes the PROXY header a server gets, saved in the same places. It applies to new TCP connections and to the next UDP datagram, without a restart. |
 | `POST locations` `{"automatic": false, "primary": 1, "backup": 2}`, or `{"automatic": true}` | Sets which locations the agent links to, saved in `<state>/locations.toml`. `backup` may be null: the agent then picks it. Ids and the current `choice` are in `connections`; with `--edge`, `choice` is null and there is nothing to choose. Other locations fill in while a chosen one cannot be used (`src/linkmgr.rs`). |
 | `POST boost` `{"on": false}`, `{"location": 5}` | Switches boost routing, or picks the location it uses: an `id` from `boost.places` in `status`, or null for the best one. 404 without its service, and `boost` in `status` is null. |

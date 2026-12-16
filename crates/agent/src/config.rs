@@ -2,7 +2,7 @@
 //! host decides on their own machine: local targets and options. No
 //! secrets, so it can be shared in support requests.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 
@@ -203,6 +203,10 @@ pub struct TunnelConfig {
     /// The same for UDP.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub udp_ports: Option<u16>,
+    /// The ports of its extra ports on the computer of `local`, by what they
+    /// are: `{ simple-voice-chat = 24455 }`. Written by the app.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra_ports: BTreeMap<String, std::num::NonZeroU16>,
 }
 
 impl TunnelConfig {

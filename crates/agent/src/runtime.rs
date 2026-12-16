@@ -87,6 +87,8 @@ pub enum Input {
     SetLocal(u64, LocalTarget, tokio::sync::oneshot::Sender<()>),
     /// The local app changed a tunnel's PROXY protocol (already saved).
     SetProxy(u64, ProxySetting, tokio::sync::oneshot::Sender<()>),
+    /// The same for the local port of one of its extra ports, by profile.
+    SetExtra(u64, String, u16, tokio::sync::oneshot::Sender<()>),
     /// The local app chose the locations to use, or left them to us: which
     /// keys those are, to be saved off the loop (`AgentSource`).
     Choose(Option<Wanted>, tokio::sync::oneshot::Sender<Result<Option<Choice>, ChooseError>>),
@@ -125,6 +127,14 @@ impl Source for AgentSource {
         Box::pin(async move {
             let (otx, orx) = tokio::sync::oneshot::channel();
             tx.send(Input::SetProxy(id, to, otx)).await.is_ok() && orx.await.is_ok()
+        })
+    }
+
+    fn set_extra(&self, id: u64, profile: String, port: u16) -> DoneFuture {
+        let tx = self.0.clone();
+        Box::pin(async move {
+            let (otx, orx) = tokio::sync::oneshot::channel();
+            tx.send(Input::SetExtra(id, profile, port, otx)).await.is_ok() && orx.await.is_ok()
         })
     }
 
@@ -298,14 +308,14 @@ fn note_server_changes(events: &EventLog, before: &[tunnels::TunnelView], after:
 
 /// Whether tunnel `id` has a TCP port; its health check then uses that.
 fn has_tcp(table: &Table, id: u64) -> bool {
-    table.list.endpoints.iter().any(|e| e.tunnel_id == id && e.proto == PROTO_TCP)
+    table.list.endpoints.iter().any(|e| e.tunnel_id == id && e.proto == PROTO_TCP && !e.is_extra())
 }
 
 /// Where a health check of tunnel `id` looks, and which PROXY header the
 /// server expects there. An error: nowhere to send players yet.
 fn health_target(table: &Table, id: u64) -> Result<(SocketAddrV4, ProxyProtocol), Option<tunnels::Skip>> {
     let proto = if has_tcp(table, id) { PROTO_TCP } else { PROTO_UDP };
-    let t = table.list.endpoints.iter().find(|e| e.tunnel_id == id && e.proto == proto).ok_or(None)?;
+    let t = table.list.endpoints.iter().find(|e| e.tunnel_id == id && e.proto == proto && !e.is_extra()).ok_or(None)?;
     let pool = table.list.pools.iter().find(|p| p.pool_id == t.pool_id).ok_or(None)?.addr;
     let route = table.route(pool, proto, if t.alias_port != 0 { t.alias_port } else { t.public_port })?;
     let mut target = route.local;
@@ -783,6 +793,13 @@ impl Agent {
                 self.relay.table().set_proxy(id, to);
                 self.saver.run(tunnels::store_cache(&self.paths, &self.relay.core.table));
                 self.health_next = now;
+                let _ = done.send(());
+            }
+            Input::SetExtra(id, profile, port, done) => {
+                tracing::info!(tunnel = id, "extra port {profile} set to {port} from the app");
+                self.relay.table().set_extra(id, &profile, port);
+                self.saver.run(tunnels::store_cache(&self.paths, &self.relay.core.table));
+                self.relay.core.retarget(id);
                 let _ = done.send(());
             }
             Input::Health(id, _, _, tried) if health_target(self.relay.table(), id).is_ok_and(|(t, _)| t != tried) => {}

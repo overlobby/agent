@@ -48,6 +48,10 @@ pub const ENDPOINT_PROXY_V2: u16 = 1 << 2;
 /// `EndpointRecord::flags` bit: only the tunnel's allowed players may join.
 /// Holds with an empty list too.
 pub const ENDPOINT_ALLOW_ONLY: u16 = 1 << 3;
+/// Not the game's own port but an extra one of the tunnel, such as a voice
+/// mod's. `profile` is then the extra's; a tunnel has each at most once per
+/// transport.
+pub const ENDPOINT_EXTRA: u16 = 1 << 4;
 
 /// Width of [`EndpointRecord::profile`] on the wire (the profile id limit of
 /// crates/profiles).
@@ -201,7 +205,8 @@ pub struct EndpointRecord {
     pub alias_port: u16,
     /// `ENDPOINT_*` bits; unknown bits must be ignored.
     pub flags: u16,
-    /// The tunnel's game profile id (crates/profiles), e.g. `minecraft-java`.
+    /// The tunnel's game profile id (crates/profiles), e.g. `minecraft-java`,
+    /// or the extra's ([`ENDPOINT_EXTRA`]).
     pub profile: FixedText<PROFILE_ID_LEN>,
     /// The tunnel's hostname label, e.g. `cozy-otter`.
     pub label: FixedText<LABEL_LEN>,
@@ -246,6 +251,11 @@ impl EndpointRecord {
     /// Whether the profile is known to work with PROXY protocol v2.
     pub fn proxy_v2_hint(&self) -> bool {
         self.flags & ENDPOINT_PROXY_V2 != 0
+    }
+
+    /// [`ENDPOINT_EXTRA`].
+    pub const fn is_extra(&self) -> bool {
+        self.flags & ENDPOINT_EXTRA != 0
     }
 
     /// Whether an inner packet with destination port `port` (and protocol

@@ -13,6 +13,7 @@
 //! replaces, and counts only while the settings file still says that: what
 //! the host writes there by hand later wins.
 
+use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -41,12 +42,14 @@ struct SavedPorts {
     tunnels: Vec<SavedPort>,
     #[serde(default)]
     proxy: Vec<SavedProxy>,
+    #[serde(default)]
+    extra: Vec<SavedExtra>,
 }
 
 #[derive(Serialize, Deserialize)]
 struct SavedPort {
     id: String,
-    port: std::num::NonZeroU16,
+    port: NonZeroU16,
     /// What the settings file said then; none: the tunnel had no `local`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     instead_of: Option<String>,
@@ -61,6 +64,22 @@ struct SavedProxy {
     to: ProxySetting,
     /// What the settings file said then.
     instead_of: ProxySetting,
+}
+
+#[derive(Serialize, Deserialize)]
+struct SavedExtra {
+    id: String,
+    profile: String,
+    port: NonZeroU16,
+    /// What the settings file said then; none: nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    instead_of: Option<NonZeroU16>,
+}
+
+impl SavedExtra {
+    fn is_for(&self, id: u64, profile: &str) -> bool {
+        self.id.parse() == Ok(id) && self.profile == profile
+    }
 }
 
 impl SavedProxy {
@@ -111,6 +130,17 @@ pub fn apply_saved(file: &Path, cfg: &mut Config) {
             cfg.tunnels[at].set_proxy(s.to);
         }
     }
+    for s in saved.extra {
+        let Ok(id) = s.id.parse::<u64>() else { continue };
+        let at = cfg.tunnels.iter().position(|t| t.id.trim().parse() == Ok(id)).unwrap_or_else(|| {
+            cfg.tunnels.push(TunnelConfig { id: id.to_string(), ..TunnelConfig::default() });
+            cfg.tunnels.len() - 1
+        });
+        let ports = &mut cfg.tunnels[at].extra_ports;
+        if ports.get(&s.profile).copied() == s.instead_of {
+            ports.insert(s.profile, s.port);
+        }
+    }
 }
 
 fn store_saved(file: &Path, all: &SavedPorts) -> std::io::Result<()> {
@@ -139,6 +169,18 @@ fn store_proxy(file: &Path, id: u64, like: ProxySetting, to: Option<SavedProxy>)
         return Ok(());
     }
     all.proxy.extend(to);
+    store_saved(file, &all)
+}
+
+/// The same for the port of its extra `profile`.
+fn store_extra(file: &Path, id: u64, profile: &str, to: Option<SavedExtra>) -> std::io::Result<()> {
+    let mut all = load_saved(file);
+    let before = all.extra.len();
+    all.extra.retain(|t| !t.is_for(id, profile));
+    if to.is_none() && all.extra.len() == before {
+        return Ok(());
+    }
+    all.extra.extend(to);
     store_saved(file, &all)
 }
 
@@ -194,7 +236,7 @@ pub fn save(config: &Path, saved: Option<&Path>, game_host: Option<&str>, id: u6
             true => None,
             false => Some(SavedPort {
                 id: id.to_string(),
-                port: std::num::NonZeroU16::new(port).ok_or_else(|| SaveError::Broken("port 0".into()))?,
+                port: NonZeroU16::new(port).ok_or_else(|| SaveError::Broken("port 0".into()))?,
                 instead_of: before,
                 pin,
             }),
@@ -213,6 +255,19 @@ pub fn save_proxy(config: &Path, saved: Option<&Path>, id: u64, to: ProxySetting
     if let Some(f) = saved {
         let entry = (!in_file).then(|| SavedProxy { id: id.to_string(), to, instead_of: before });
         store_proxy(f, id, to, entry).map_err(io)?;
+    }
+    Ok(())
+}
+
+/// Sets the local port of one of tunnel `id`'s extra ports, in the same
+/// places as [`save`].
+pub fn save_extra(config: &Path, saved: Option<&Path>, id: u64, profile: &str, port: NonZeroU16) -> Result<(), SaveError> {
+    let (path, text) = read(config)?;
+    let (text, before) = edit_extra(&text, id, profile, port).map_err(SaveError::Broken)?;
+    let in_file = write(&path, &text, saved.is_some())?;
+    if let Some(f) = saved {
+        let entry = (!in_file).then(|| SavedExtra { id: id.to_string(), profile: profile.into(), port, instead_of: before });
+        store_extra(f, id, profile, entry).map_err(io)?;
     }
     Ok(())
 }
@@ -267,6 +322,22 @@ fn edit_proxy(text: &str, id: u64, to: ProxySetting) -> Result<(String, ProxySet
     let (key, to_text) = to.key_value();
     let out = set_key(text, id, key, to_text)?;
     if now(&out)? != to {
+        return Err("the change did not take".into());
+    }
+    Ok((out, before))
+}
+
+/// The same for the port of an extra.
+fn edit_extra(text: &str, id: u64, profile: &str, port: NonZeroU16) -> Result<(String, Option<NonZeroU16>), String> {
+    let now = |text: &str| -> Result<_, String> {
+        let cfg = Config::parse(text, Path::new("agent.toml")).map_err(|e| format!("{e:#}"))?;
+        Ok(cfg.tunnel_ids().into_iter().find(|(i, _)| *i == id).map(|(_, t)| t.extra_ports.clone()).unwrap_or_default())
+    };
+    let mut ports = now(text)?;
+    let before = ports.insert(profile.into(), port);
+    let all: toml_edit::InlineTable = ports.iter().map(|(p, n)| (p.as_str(), i64::from(n.get()))).collect();
+    let out = set_key(text, id, "extra_ports", all)?;
+    if now(&out)? != ports {
         return Err("the change did not take".into());
     }
     Ok((out, before))
@@ -336,6 +407,19 @@ mod tests {
         assert_eq!(out, format!("{text}proxy_protocol_udp = \"v2\"\n"));
         let (out, _) = edit_proxy("", 9, ProxySetting::Tcp(ProxyProtocol::V2)).unwrap();
         assert!(out.contains("id = \"9\"\nproxy_protocol = \"v2\""), "no address is made up: {out}");
+    }
+
+    #[test]
+    fn sets_the_port_of_an_extra_and_keeps_the_rest() {
+        let port = |n| NonZeroU16::new(n).unwrap();
+        let text = "[[tunnel]]\nid = \"7\"\nlocal = \"127.0.0.1:1\" # Paper\n";
+        let (out, before) = edit_extra(text, 7, "simple-voice-chat", port(24455)).unwrap();
+        assert_eq!((out.as_str(), before), (format!("{text}extra_ports = {{ simple-voice-chat = 24455 }}\n").as_str(), None));
+        let (out, _) = edit_extra(&out, 7, "generic-udp", port(9987)).unwrap();
+        let (out, before) = edit_extra(&out, 7, "simple-voice-chat", port(1)).unwrap();
+        assert_eq!(before, Some(port(24455)));
+        assert_eq!(out, format!("{text}extra_ports = {{ generic-udp = 9987, simple-voice-chat = 1 }}\n"));
+        assert!(edit_extra("", 9, "generic-udp", port(5)).unwrap().0.contains("id = \"9\"\nextra_ports"));
     }
 
     #[test]
@@ -416,6 +500,12 @@ mod tests {
         save_proxy(&file, Some(&saved), 7, ProxySetting::Tcp(P::Off)).unwrap();
         save_proxy(&file, Some(&saved), 9, ProxySetting::Udp(U::Off)).unwrap();
         assert_eq!(proxies(&start()), [(P::Off, U::Off); 2]);
+
+        // So does an extra port.
+        let voice = |cfg: &Config| cfg.tunnels[0].extra_ports.clone().into_iter().map(|(p, n)| (p, n.get())).collect::<Vec<_>>();
+        save_extra(&file, Some(&saved), 7, "simple-voice-chat", NonZeroU16::new(24455).unwrap()).unwrap();
+        save_extra(&file, Some(&saved), 7, "simple-voice-chat", NonZeroU16::new(24456).unwrap()).unwrap();
+        assert_eq!(voice(&start()), [("simple-voice-chat".to_string(), 24456)]);
 
         // What an administrator writes later wins.
         access(0o755);

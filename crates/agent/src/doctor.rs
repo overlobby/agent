@@ -119,7 +119,7 @@ pub fn checks(paths: &Paths, query_agent: bool) -> Vec<Check> {
         }
         // The agent knows which games are there, and on which ports.
         let seen = status.as_ref().and_then(|s| serde_json::from_str::<crate::status::Status>(s.as_ref().ok()?).ok());
-        for t in seen.map(|s| s.tunnels).unwrap_or_default() {
+        for t in seen.map(|s| s.tunnels).unwrap_or_default().into_iter().filter(|t| !t.extra) {
             if targets.iter().all(|(id, _)| *id != t.tunnel_id) {
                 targets.extend(t.local.and_then(|l| Some((t.tunnel_id, LocalTarget::parse(&l).ok()?))));
             }

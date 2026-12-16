@@ -44,11 +44,11 @@ export const useServers = () =>
     ...live,
   })
 
-/** Sends a game's players to another port on this computer. */
+/** Sends a game's players to another port on this computer, or those of one of its extra ports. */
 export function useSetPort() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: { id: string; port: number }) => post<{ id: string; local_target: string }>('/local/v1/servers/port', v),
+    mutationFn: (v: { id: string; port: number; extra?: string }) => post<{ id: string }>('/local/v1/servers/port', v),
     onSuccess: () => {
       // Its checks looked at the old port.
       void qc.invalidateQueries({ queryKey: keys.doctor })

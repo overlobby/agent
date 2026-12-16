@@ -228,6 +228,42 @@ pub struct Server {
     pub needs_port: Option<u16>,
     /// How many ports the game server uses, counted from the one it runs on.
     pub port_span: u16,
+    /// Extra ports next to the game's, such as a voice mod's.
+    pub extras: Vec<Extra>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Extra {
+    /// What it is, as in `game.profile`.
+    pub profile: String,
+    pub name: Option<String>,
+    /// "tcp" and "udp", those it uses.
+    pub protocols: Vec<String>,
+    /// HOST:PORT players reach it at; null: not known.
+    pub address: Option<String>,
+    /// HOST:PORT on this side; null: the port has to be set first.
+    pub local_target: Option<String>,
+}
+
+fn extras(views: &[&TunnelView]) -> Vec<Extra> {
+    let mut out: Vec<Extra> = Vec::new();
+    for v in views {
+        if let Some(e) = out.iter_mut().find(|e| e.profile == v.profile) {
+            e.protocols.push(v.proto.clone());
+            continue;
+        }
+        out.push(Extra {
+            profile: v.profile.clone(),
+            name: profile_name(&v.profile),
+            protocols: vec![v.proto.clone()],
+            address: match v.public_port() {
+                Some(p) if !v.label.is_empty() && !v.domain.is_empty() => Some(format!("{}.{}:{p}", v.label, v.domain)),
+                _ => v.public.clone(),
+            },
+            local_target: v.local.clone(),
+        });
+    }
+    out
 }
 
 /// One player (apps/client `PlayerDetail`).
@@ -363,7 +399,8 @@ pub fn servers(s: &Snapshot) -> ServersV1 {
     let overall = overall(s);
     let online = overall == "online";
     let mut out = Vec::new();
-    for (id, views) in group(&s.status.tunnels) {
+    for (id, all) in group(&s.status.tunnels) {
+        let (extra, views): (Vec<_>, Vec<_>) = all.into_iter().partition(|v| v.extra);
         let profile = views.iter().map(|v| v.profile.as_str()).find(|p| !p.is_empty()).unwrap_or("");
         let local_target = views.iter().find_map(|v| v.local.clone());
         // A game host that is not there is a game server that is off (health).
@@ -421,6 +458,7 @@ pub fn servers(s: &Snapshot) -> ServersV1 {
                 .filter(|p| p.matching_ports)
                 .and_then(|_| views.iter().filter_map(|v| v.public_port()).min()),
             port_span: crate::tunnels::port_span(&views),
+            extras: extras(&extra),
             ports: views
                 .iter()
                 .map(|v| Port {
@@ -593,9 +631,33 @@ mod tests {
             mesh: true,
             proxy_v2_hint: false,
             proxy: Default::default(),
+            extra: false,
             local: local.map(String::from),
             note: if local.is_none() { Some("no local target set".into()) } else { None },
         }
+    }
+
+    #[test]
+    fn an_extra_port_is_shown_with_its_game() {
+        let mut s = snap();
+        let mut voice = tv(7, "udp", "198.51.100.1:58240", "cozy-otter", "simple-voice-chat", false, Some("127.0.0.1:24454"));
+        (voice.extra, voice.domain) = (true, "example.gg".into());
+        let mut other = tv(7, "tcp", "198.51.100.1:41877", "", "generic-tcp", false, None);
+        other.extra = true;
+        let alone = serde_json::to_value(servers(&s)).unwrap();
+        // First in the list, so that nothing takes it for the game.
+        s.status.tunnels.splice(0..0, [voice, other]);
+        let mut got = serde_json::to_value(servers(&s)).unwrap();
+        let extras = got["servers"][0]["extras"].take();
+        got["servers"][0]["extras"] = serde_json::json!([]);
+        assert_eq!(got, alone, "the game itself looks the same");
+        assert_eq!(
+            extras,
+            serde_json::json!([
+                { "profile": "simple-voice-chat", "name": "Simple Voice Chat", "protocols": ["udp"], "address": "cozy-otter.example.gg:58240", "local_target": "127.0.0.1:24454" },
+                { "profile": "generic-tcp", "name": "Generic TCP", "protocols": ["tcp"], "address": "198.51.100.1:41877", "local_target": null },
+            ])
+        );
     }
 
     fn snap() -> Snapshot {

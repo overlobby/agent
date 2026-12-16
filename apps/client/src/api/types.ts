@@ -119,6 +119,17 @@ export interface Server {
   needs_port: number | null
   /** How many ports its server uses, counted from the one it runs on. */
   port_span: number
+  /** Ports next to the game's own, for mods such as voice chat. The website adds them. */
+  extras: Extra[]
+}
+
+export interface Extra {
+  profile: string
+  name: string | null
+  protocols: Port['protocol'][]
+  /** Where players reach it; null: not known. */
+  address: string | null
+  local_target: string | null
 }
 
 export type ProxyVersion = 'off' | 'v1' | 'v2'

@@ -242,6 +242,19 @@ describe('one game', () => {
     expect(await screen.findByRole('heading', { name: 'Players can join' })).toBeInTheDocument()
   })
 
+  it('sets the port of a mod next to the game, and leaves the game’s', async () => {
+    const { user } = await show('/games/1042', 'live_route')
+    expect(await screen.findByText('127.0.0.1:24454')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Set port of Other (TCP)' }))
+    const input = screen.getByRole('textbox', { name: 'Port of Other (TCP)' })
+    expect(input).toHaveFocus()
+    await user.type(input, '9987{Enter}')
+    expect(await screen.findByText('127.0.0.1:9987')).toBeInTheDocument()
+    expect(screen.getByText('127.0.0.1:25565')).toBeInTheDocument()
+    expect(JSON.parse(calls.find((c) => c.path === '/local/v1/servers/port')!.body)).toEqual({ id: '1042', port: 9987, extra: 'generic-tcp' })
+    expect(screen.getByRole('button', { name: 'Change port of Other (TCP)' })).toHaveFocus()
+  })
+
   it('says which port a game needs when it only works on one', async () => {
     const answer = agent.handle.bind(agent)
     vi.spyOn(agent, 'handle').mockImplementation((req) => {

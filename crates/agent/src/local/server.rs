@@ -70,6 +70,8 @@ pub trait Source: Send + Sync + 'static {
     fn set_local(&self, id: u64, target: LocalTarget) -> DoneFuture;
     /// Changes which PROXY protocol header a tunnel's game server gets.
     fn set_proxy(&self, id: u64, to: ProxySetting) -> DoneFuture;
+    /// Changes the local port of one of a tunnel's extra ports.
+    fn set_extra(&self, id: u64, profile: String, port: u16) -> DoneFuture;
     /// Who played on a tunnel (the last `limit` visits).
     fn history(&self, id: u64, limit: usize) -> HistoryFuture;
     /// Saves and uses the host's locations, or ours again for `None`. The
@@ -450,7 +452,7 @@ async fn set_proxy(ctx: &Ctx, body: Incoming) -> Resp {
     let (Some(id), false) = (id, here.is_empty()) else {
         return error(StatusCode::NOT_FOUND, "unknown_server", "This server is not on this computer.");
     };
-    let to = ["tcp", "udp"].into_iter().find(|t| v.get(*t).is_some()).filter(|t| here.iter().any(|e| e.proto == *t));
+    let to = ["tcp", "udp"].into_iter().find(|t| v.get(*t).is_some()).filter(|t| here.iter().any(|e| e.proto == *t && !e.extra));
     let to = to.and_then(|t| serde_json::from_value::<ProxySetting>(serde_json::json!({ t: v[t] })).ok());
     let Some(to) = to else {
         return error(StatusCode::UNPROCESSABLE_ENTITY, "bad_proxy_protocol", "This server cannot use that PROXY protocol version.");
@@ -475,7 +477,8 @@ async fn set_proxy(ctx: &Ctx, body: Incoming) -> Resp {
     json(StatusCode::OK, &serde_json::json!({ "id": id.to_string(), "proxy_protocol": to }))
 }
 
-/// `POST /local/v1/servers/port`: `{"id": "1042", "port": 25566}`.
+/// `POST /local/v1/servers/port`: `{"id": "1042", "port": 25566}`, and with
+/// `"extra": "simple-voice-chat"` the port of that extra.
 async fn set_port(ctx: &Ctx, body: Incoming) -> Resp {
     let v = match read_json(body).await {
         Ok(v) => v,
@@ -491,7 +494,14 @@ async fn set_port(ctx: &Ctx, body: Incoming) -> Resp {
     let (Some(id), false) = (id, here.is_empty()) else {
         return error(StatusCode::NOT_FOUND, "unknown_server", "This server is not on this computer.");
     };
-    let count = crate::tunnels::port_span(&here);
+    let extra = match v.get("extra") {
+        None => None,
+        Some(e) => match e.as_str().filter(|e| here.iter().any(|t| t.extra && t.profile == *e)) {
+            Some(e) => Some(e.to_string()),
+            None => return error(StatusCode::NOT_FOUND, "unknown_extra", "This server does not have that extra port."),
+        },
+    };
+    let count = if extra.is_some() { 1 } else { crate::tunnels::port_span(&here) };
     let Some(last) = port.checked_add(count - 1).filter(|_| port != 0) else {
         return error(StatusCode::UNPROCESSABLE_ENTITY, "bad_port", "Choose a port between 1 and 65535.");
     };
@@ -501,6 +511,26 @@ async fn set_port(ctx: &Ctx, body: Incoming) -> Resp {
     }
     let _one_at_a_time = ctx.saving.lock().await;
     let (file, saved_ports) = (ctx.stat.config_path.clone(), ctx.stat.saved_ports.clone());
+    if let (Some(extra), Some(to)) = (extra, std::num::NonZeroU16::new(port)) {
+        let profile = extra.clone();
+        match tokio::task::spawn_blocking(move || port::save_extra(&file, saved_ports.as_deref(), id, &profile, to)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => return not_saved(ctx, id, e),
+            Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "save_failed", "The settings file could not be changed."),
+        }
+        if !ctx.source.set_extra(id, extra.clone(), port).await {
+            return stopping();
+        }
+        let name = label(&here);
+        let shown = overlobby_profiles::builtin().get(&extra).map_or(extra.as_str(), |p| p.name.as_str());
+        ctx.events.push(
+            kind::PORT_CHANGED,
+            Level::Info,
+            format!("{shown} of server {} now uses port {port}", if name.is_empty() { id.to_string() } else { name.to_string() }),
+            serde_json::json!({ "id": id.to_string(), "name": name, "port": port, "extra": extra }),
+        );
+        return json(StatusCode::OK, &serde_json::json!({ "id": id.to_string(), "extra": extra, "port": port }));
+    }
     let pin = crate::tunnels::Pin::of(&here);
     let game_host = ctx.stat.game_host.clone();
     let target = match tokio::task::spawn_blocking(move || port::save(&file, saved_ports.as_deref(), game_host.as_deref(), id, port, pin)).await {
@@ -889,6 +919,10 @@ pub(crate) mod tests {
         fn set_proxy(&self, id: u64, to: ProxySetting) -> DoneFuture {
             let (key, value) = to.key_value();
             self.1.lock().unwrap().push((id, format!("{key}={value}")));
+            Box::pin(async { true })
+        }
+        fn set_extra(&self, id: u64, profile: String, port: u16) -> DoneFuture {
+            self.1.lock().unwrap().push((id, format!("{profile}={port}")));
             Box::pin(async { true })
         }
         fn history(&self, id: u64, limit: usize) -> HistoryFuture {
@@ -1299,9 +1333,12 @@ pub(crate) mod tests {
             mesh: false,
             proxy_v2_hint: false,
             proxy: Default::default(),
+            extra: false,
             local: None,
             note: Some("no local target set".into()),
         }];
+        let voice = crate::tunnels::TunnelView { profile: "generic-tcp".into(), proto: "tcp".into(), port_count: 1, extra: true, ..s.status.tunnels[0].clone() };
+        s.status.tunnels.push(voice);
         let set = Arc::new(Mutex::new(Vec::new()));
         let mut c = ctx(port);
         c.source = Arc::new(Fixed(s, set.clone()));
@@ -1327,6 +1364,11 @@ pub(crate) mod tests {
             // Four ports do not fit above 65532.
             (r#"{"id":"7","port":65533}"#.to_string(), 422, "bad_port"),
             (format!(r#"{{"id":"7","port":{}}}"#, port - 1), 422, "own_port"),
+            (format!(r#"{{"id":"7","extra":"generic-tcp","port":{port}}}"#), 422, "own_port"),
+            (r#"{"id":"7","extra":"generic-tcp","port":0}"#.to_string(), 422, "bad_port"),
+            // Only an extra the website gave it.
+            (r#"{"id":"7","extra":"generic-udp","port":1}"#.to_string(), 404, "unknown_extra"),
+            (r#"{"id":"7","extra":7,"port":1}"#.to_string(), 404, "unknown_extra"),
         ] {
             let (st, _, got) = send(good.clone(), b.clone()).await;
             assert_eq!(st, status, "{b}: {got}");
@@ -1339,6 +1381,12 @@ pub(crate) mod tests {
         assert_eq!(*set.lock().unwrap(), vec![(7, "127.0.0.1:25566".to_string())]);
         assert!(std::fs::read_to_string(&file).unwrap().contains("127.0.0.1:25566"));
         assert_eq!(events.since(0, 10).0.last().unwrap().kind, "port_changed");
+
+        // An extra port of it has a local port of its own.
+        let (st, _, got) = send(good.clone(), r#"{"id":"7","extra":"generic-tcp","port":65535}"#.into()).await;
+        assert_eq!((st, got.as_str()), (200, r#"{"extra":"generic-tcp","id":"7","port":65535}"#));
+        assert_eq!(set.lock().unwrap().pop(), Some((7, "generic-tcp=65535".to_string())));
+        assert!(std::fs::read_to_string(&file).unwrap().contains("extra_ports = { generic-tcp = 65535 }"));
 
         // PROXY protocol: only a transport the server has, in a version it can use.
         let proxy = |h: String, body: &str| {

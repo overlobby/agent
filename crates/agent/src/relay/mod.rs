@@ -1082,7 +1082,7 @@ mod tests {
     /// Layer 4 serving tunnel 1 (TCP and UDP port 30001) at `local`.
     fn relay(local: SocketAddrV4, opts: Options) -> (Relay, mpsc::Receiver<Event>) {
         let target = LocalTarget::parse(&local.to_string()).unwrap();
-        let entry = Local { target: Some(target), addr: Some(*local.ip()), proxy: ProxyProtocol::Off, proxy_udp: UdpProxyProtocol::Off, udp_idle_ms: None, pin: None };
+        let entry = Local { target: Some(target), addr: Some(*local.ip()), proxy: ProxyProtocol::Off, proxy_udp: UdpProxyProtocol::Off, udp_idle_ms: None, pin: None, extras: Default::default() };
         let mut t = Table::new(HashMap::from([(1, entry)]), 120_000);
         t.list = TunnelList {
             config_version: 1,

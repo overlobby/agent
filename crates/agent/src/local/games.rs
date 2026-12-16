@@ -48,6 +48,8 @@ fn known(open: Option<&[Listening]>) -> Vec<KnownGame> {
     profiles
         .iter()
         .zip(&usual)
+        // One that is only an extra port of a game is not added by itself.
+        .filter(|(p, _)| p.extra_of.is_empty())
         .filter_map(|(p, ports)| {
             let main = p.ports.first()?;
             let tcp = main.transport == overlobby_profiles::Transport::Tcp;
@@ -112,6 +114,7 @@ mod tests {
             (None, None)
         );
         assert!(known(None).iter().all(|g| g.running.is_none()));
+        assert!(!g.iter().any(|g| g.profile == "simple-voice-chat"), "goes with a game");
     }
 
     #[test]

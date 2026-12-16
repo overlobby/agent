@@ -376,6 +376,10 @@ pub struct Profile {
     /// entries then carry `port = 0` and only say which transports are used.
     #[serde(default)]
     pub user_ports: bool,
+    /// The games this is an extra port of, such as a voice mod. Then it is
+    /// not a game of its own, and the port is one number next to the game's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_of: Vec<String>,
     /// DNS SRV service and protocol label, e.g. `_minecraft._tcp`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub srv: Option<String>,
@@ -469,6 +473,14 @@ impl Profile {
         }
     }
 
+    /// The entry for `transport` if this can be an extra port of a game: an
+    /// extra, or a generic profile, which every game takes.
+    pub fn extra_port(&self, transport: Transport) -> Option<&Port> {
+        (self.user_ports || !self.extra_of.is_empty())
+            .then(|| self.ports.iter().find(|p| p.transport == transport))
+            .flatten()
+    }
+
     /// Port entries that are required (on by default).
     pub fn required_ports(&self) -> impl Iterator<Item = &Port> {
         self.ports.iter().filter(|p| p.required)
@@ -505,6 +517,7 @@ impl Profile {
 
         self.validate_ports(&mut issues);
         self.validate_routing(&mut issues);
+        self.validate_extra(&mut issues);
         self.validate_outbound(&mut issues);
         self.validate_srv_and_join(&mut issues);
         self.validate_sources(&mut issues);
@@ -613,6 +626,33 @@ impl Profile {
                     });
                 }
             }
+        }
+    }
+
+    fn validate_extra(&self, issues: &mut Vec<Issue>) {
+        if self.extra_of.is_empty() {
+            return;
+        }
+        for id in &self.extra_of {
+            if let Err(reason) = check_slug(id, MAX_ID_LEN) {
+                issues.push(Issue::InvalidId {
+                    id: id.clone(),
+                    reason,
+                });
+            }
+        }
+        let first = self.ports.first().map(|p| p.port);
+        let one_port = self
+            .ports
+            .iter()
+            .all(|p| Some(p.port) == first && p.count == 1 && p.required);
+        if self.routing != Routing::Port
+            || self.matching_ports
+            || self.user_ports
+            || self.outbound_via_tunnel
+            || !one_port
+        {
+            issues.push(Issue::ExtraNotOnePort);
         }
     }
 
@@ -832,6 +872,9 @@ pub enum Issue {
     EmptyName,
     /// `revision` is 0.
     ZeroRevision,
+    /// An `extra_of` profile with more than one port number, or with
+    /// settings only a game can have.
+    ExtraNotOnePort,
     /// `ports` is empty.
     NoPorts,
     /// Every port is optional.
@@ -967,6 +1010,9 @@ impl fmt::Display for Issue {
             }
             Issue::EmptyName => f.write_str("name must not be empty"),
             Issue::ZeroRevision => f.write_str("revision must be at least 1"),
+            Issue::ExtraNotOnePort => f.write_str(
+                "an `extra_of` profile is one port number, without a game's other settings",
+            ),
             Issue::NoPorts => f.write_str("ports must have at least one entry"),
             Issue::NoRequiredPort => f.write_str("at least one port must be required"),
             Issue::InvalidPortName { index, name, reason } => {

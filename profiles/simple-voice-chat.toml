@@ -1,9 +1,10 @@
 # Simple Voice Chat.
-# A Minecraft mod with a port of its own. The host sets voice_host to the public address.
+# A Minecraft mod with a port of its own, next to the game's. The host sets voice_host to the public address.
 schema = 1
 id = "simple-voice-chat"
 name = "Simple Voice Chat"
-revision = 2
+revision = 3
+extra_of = ["minecraft-java"]
 sources = [
     "https://modrepo.de/minecraft/voicechat/wiki/server_setup",
     "https://modrepo.de/minecraft/voicechat/wiki/server_setup_self_hosted",

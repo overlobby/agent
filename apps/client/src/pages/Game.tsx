@@ -5,7 +5,7 @@ import { useConnections, useDoctor, useGames, useServers } from '../api/queries.
 import type { Server, Status } from '../api/types.ts'
 import { Copy, Details, DidNotLoad, Item } from '../components/bits.tsx'
 import { Fix } from '../components/Fix.tsx'
-import { LocalPort, ProxyProtocol } from '../components/game-parts.tsx'
+import { ExtraPorts, LocalPort, ProxyProtocol } from '../components/game-parts.tsx'
 import { PlayerHistory } from '../components/PlayerHistory.tsx'
 import { Players } from '../components/Players.tsx'
 import { Group, Screen } from '../components/Shell.tsx'
@@ -47,6 +47,7 @@ export function Game({ status }: { status: Status }) {
         <Item label="Address">{server.join.address ? <Copy address value={server.join.address} label={`Copy address of ${name}`} /> : 'No address yet'}</Item>
         <Ports server={server} />
         <LocalPort server={server} configFile={status.this_pc.config_file} open={askPort} setOpen={setAskPort} />
+        <ExtraPorts server={server} configFile={status.this_pc.config_file} />
         <Advanced server={server} configFile={status.this_pc.config_file} />
       </Group>
     </Screen>
