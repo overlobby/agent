@@ -12,12 +12,16 @@
 ARG RUST_IMAGE=rust:1.100.1-alpine@sha256:2f8c15e04967a212aa08ed42123f793030e0db65b3d5da840b54cc48ef4bd51b
 ARG RUNTIME_IMAGE=alpine:3
 
-FROM ${RUST_IMAGE} AS build
+# Always runs on the computer that builds, and makes the program for either kind
+# of processor: compiling under emulation would take an hour.
+FROM --platform=$BUILDPLATFORM ${RUST_IMAGE} AS build
 # ring needs a C compiler. crt-static gives a fully static binary,
 # also usable outside this image; the toolchain's musl host target
 # would otherwise link against the musl loader. --target keeps the flag off
-# proc-macros, which must stay dynamic.
-RUN apk add --no-cache musl-dev
+# proc-macros, which must stay dynamic. For the other processor, clang compiles
+# ring (which then needs no C library) and Rust's own linker and musl do the rest.
+RUN apk add --no-cache musl-dev clang llvm
+ARG TARGETARCH
 WORKDIR /src
 COPY . .
 # The cached target compares file times, and apps/client/dist can be older than
@@ -25,9 +29,18 @@ COPY . .
 RUN --mount=type=cache,id=overlobby-agent-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=overlobby-agent-target,target=/src/target \
     touch crates/agent/build.rs \
- && target="$(rustc -vV | sed -n 's/^host: //p')" \
- && RUSTFLAGS="-C target-feature=+crt-static" \
-    cargo build --release --locked -p overlobby-agent --target "$target" \
+ && case "$TARGETARCH" in \
+        amd64) target=x86_64-unknown-linux-musl ;; \
+        arm64) target=aarch64-unknown-linux-musl ;; \
+        *) echo "no host app for $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+ && flags="-C target-feature=+crt-static" \
+ && if [ "$target" != "$(rustc -vV | sed -n 's/^host: //p')" ]; then \
+        rustup target add "$target" \
+     && flags="$flags -C linker=rust-lld -C link-self-contained=yes" \
+     && export TARGET_CC=clang TARGET_AR=llvm-ar; \
+    fi \
+ && RUSTFLAGS="$flags" cargo build --release --locked -p overlobby-agent --target "$target" \
  && install -D -m 0755 "target/$target/release/overlobby" /out/overlobby
 
 # Only the binary, for hosts without Docker: scripts/release.sh builds this

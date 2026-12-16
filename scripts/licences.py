@@ -9,7 +9,7 @@ import json, pathlib, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "crates/agent/assets/third-party.txt"
-TARGETS = ["x86_64-unknown-linux-musl", "x86_64-pc-windows-msvc"]
+TARGETS = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl", "x86_64-pc-windows-msvc"]
 OURS = {"overlobby-agent", "overlobby-app"}
 NAMES = ("license", "licence", "copying", "copyright", "notice", "unlicense")
 

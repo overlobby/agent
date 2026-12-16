@@ -41,6 +41,7 @@ gh attestation verify overlobby-linux-x86_64 --repo overlobby/agent
 ```
 
 It names the commit the file was built from. The same works for
+`overlobby-linux-aarch64` (64-bit ARM, such as a Raspberry Pi) and
 `overlobby-windows-x86_64.msi`.
 
 ## Help and security

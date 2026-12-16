@@ -24,6 +24,10 @@ build.rs; release order: `pnpm --filter @overlobby/client build`, then the
 cargo build). The image includes the app when `apps/client/dist` exists at
 build time; otherwise it serves the "app not included" page.
 
+It builds for the computer's own processor. For the other one, x86-64 or 64-bit
+ARM, add `--platform linux/amd64` or `--platform linux/arm64`: the program is
+cross-compiled, and only the last few steps run under emulation.
+
 The binary for hosts without Docker comes from the same Dockerfile (target
 `binary`). `scripts/release.sh build` makes it, with the app, from a clean
 export of a commit.

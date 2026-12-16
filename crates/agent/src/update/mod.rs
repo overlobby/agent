@@ -43,6 +43,8 @@ const KEYS: &[&str] = &["koJwOqN+g7v8SsYGxsjW8u5OdqXISWG+kl031TZs9bI=", "irdbKoS
 /// What this computer installs.
 const FILE: Option<&str> = if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
     Some("overlobby-linux-x86_64")
+} else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+    Some("overlobby-linux-aarch64")
 } else if cfg!(all(windows, target_arch = "x86_64")) {
     Some("overlobby-windows-x86_64.msi")
 } else {

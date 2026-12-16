@@ -25,6 +25,17 @@ jobs:
           persist-credentials: false
       - run: cargo test --locked -p overlobby-agent --lib
 
+  arm-tests:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo test --locked -p overlobby-agent --lib -p overlobby-proto
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -44,13 +55,15 @@ jobs:
         run: grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
       - name: Microsoft's C++ and Windows SDK files
         run: deploy/windows/get-sdk.sh "$RUNNER_TEMP/sdk" >> "$GITHUB_ENV"
+      - name: Let Docker run ARM programs
+        run: sudo apt-get update && sudo apt-get install -y qemu-user-static
       - run: scripts/release.sh build "$GITHUB_SHA"
       - name: Docker image
         run: |
           version="$(sed -n 's/^version: //p' target/releases/*/BUILD-INFO)"
           mkdir -p out
           mv target/releases/"$version" out/files
-          docker save "overlobby/overlobby:$version" | gzip > out/docker-image.tar.gz
+          docker save "overlobby/overlobby:$version-amd64" "overlobby/overlobby:$version-arm64" | gzip > out/docker-images.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
@@ -60,7 +73,7 @@ jobs:
   # Apart from the build, so that nothing the build runs can attest anything.
   attest:
     if: github.ref_type == 'tag'
-    needs: [windows-tests, build]
+    needs: [windows-tests, arm-tests, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -75,4 +88,4 @@ jobs:
         with:
           subject-path: |
             out/files/*
-            out/docker-image.tar.gz
+            out/docker-images.tar.gz
