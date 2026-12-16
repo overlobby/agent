@@ -3,8 +3,10 @@
 schema = 1
 id = "rust"
 name = "Rust"
-revision = 2
+revision = 3
+srv = "_rust._udp"
 sources = [
+    "https://wiki.facepunch.com/rust/dns-records",
     "https://wiki.facepunch.com/rust/Creating-a-server",
     "ports read in the pages above, December 2026; not tried with the real game",
 ]
