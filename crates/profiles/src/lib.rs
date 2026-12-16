@@ -89,6 +89,7 @@ mod tests {
             "terraria",
             "factorio",
             "generic-tcp",
+            "generic-tcp-udp",
             "generic-udp",
         ] {
             assert!(builtin.get(id).is_some(), "{id} missing");
@@ -142,10 +143,18 @@ mod tests {
             Some(Validator::StunBinding)
         );
 
-        for generic in ["generic-tcp", "generic-udp"] {
+        for (generic, transports) in [
+            ("generic-tcp", &[Transport::Tcp][..]),
+            ("generic-tcp-udp", &[Transport::Tcp, Transport::Udp]),
+            ("generic-udp", &[Transport::Udp]),
+        ] {
             let p = builtin().get(generic).unwrap();
             assert!(p.user_ports);
             assert!(p.ports.iter().all(|port| port.port == 0));
+            assert!(p.ports.iter().map(|port| port.transport).eq(transports.iter().copied()));
+            // Anything can be behind them, so their TCP is always screened.
+            let tcp = p.ports.iter().filter(|port| port.transport == Transport::Tcp);
+            assert!(tcp.into_iter().all(|port| port.validation == Validator::CustomTcp));
         }
     }
 

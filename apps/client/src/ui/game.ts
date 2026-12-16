@@ -22,6 +22,7 @@ const KNOWN: Record<string, GameIdentity> = {
   terraria: { from: '#6aa8ff', to: '#2340b3', edition: null },
   factorio: { from: '#ffa04a', to: '#a6401a', edition: null },
   'generic-tcp': { from: '#a3abcf', to: '#3d4366', edition: 'TCP' },
+  'generic-tcp-udp': { from: '#8fc7ee', to: '#2b5580', edition: 'TCP + UDP' },
   'generic-udp': { from: '#c7a4ff', to: '#5833b8', edition: 'UDP' },
 }
 

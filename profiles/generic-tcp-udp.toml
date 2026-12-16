@@ -1,0 +1,22 @@
+# Any service that needs TCP and UDP on the same port number. The port comes
+# from the tunnel (user_ports), so the entries below only say the transports:
+# both cover the same numbers.
+# PROXY protocol is a per-tunnel choice for generic tunnels.
+schema = 1
+id = "generic-tcp-udp"
+name = "Generic TCP + UDP"
+revision = 1
+user_ports = true
+sources = ["not applicable: no game-specific facts; port chosen per tunnel"]
+
+[[ports]]
+name = "game"
+port = 0
+transport = "tcp"
+validation = "custom-tcp"
+probe = "tcp-connect"
+
+[[ports]]
+name = "game-udp"
+port = 0
+transport = "udp"

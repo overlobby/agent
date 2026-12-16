@@ -383,6 +383,7 @@ export function games(s: Scenario): Games {
     games: [
       g('factorio', 'Factorio', 34197, 'udp'),
       g('generic-tcp', 'Generic TCP', null, 'tcp'),
+      g('generic-tcp-udp', 'Generic TCP + UDP', null, 'tcp'),
       g('generic-udp', 'Generic UDP', null, 'udp'),
       g('minecraft-bedrock', 'Minecraft: Bedrock Edition', 19132, 'tcp'),
       g('minecraft-java', 'Minecraft: Java Edition', 25565, 'tcp'),
