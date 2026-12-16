@@ -27,6 +27,10 @@
     <!-- Always replace our files. Otherwise Windows compares versions before the
          old product is removed, and can decide to keep files that then go. -->
     <Property Id="REINSTALLMODE" Value="amus" />
+    <!-- The old version's services run until RemoveExistingProducts stops them. The
+         Restart Manager would ask about them; without it, Windows asks only about
+         programs with a window, and CloseApp has closed ours. -->
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
@@ -178,16 +182,28 @@
           <Publish Event="EndDialog" Value="Return">1</Publish>
         </Control>
       </Dialog>
-      <!-- Windows fills in the text and shows the buttons that fit. -->
+      <!-- Windows fills in the text and shows the buttons that fit. TabSkip: it takes the
+           others away, and fails with 2814 if one of them was next in the tab order. -->
       <Dialog Id="ProblemDlg" Width="290" Height="110" Title="[ProductName]" ErrorDialog="yes">
         <Control Id="ErrorText" Type="Text" X="20" Y="16" Width="250" Height="56" NoPrefix="yes" Text="Something went wrong." />
-        <Control Id="Y" Type="PushButton" X="110" Y="82" Width="60" Height="18" Text="&amp;Yes"><Publish Event="EndDialog" Value="ErrorYes">1</Publish></Control>
-        <Control Id="N" Type="PushButton" X="110" Y="82" Width="60" Height="18" Text="&amp;No"><Publish Event="EndDialog" Value="ErrorNo">1</Publish></Control>
-        <Control Id="C" Type="PushButton" X="110" Y="82" Width="60" Height="18" Text="Cancel"><Publish Event="EndDialog" Value="ErrorCancel">1</Publish></Control>
-        <Control Id="A" Type="PushButton" X="110" Y="82" Width="60" Height="18" Text="&amp;Stop"><Publish Event="EndDialog" Value="ErrorAbort">1</Publish></Control>
-        <Control Id="R" Type="PushButton" X="110" Y="82" Width="60" Height="18" Text="&amp;Try again"><Publish Event="EndDialog" Value="ErrorRetry">1</Publish></Control>
-        <Control Id="I" Type="PushButton" X="110" Y="82" Width="60" Height="18" Text="&amp;Ignore"><Publish Event="EndDialog" Value="ErrorIgnore">1</Publish></Control>
-        <Control Id="O" Type="PushButton" X="110" Y="82" Width="60" Height="18" Text="OK"><Publish Event="EndDialog" Value="ErrorOk">1</Publish></Control>
+        <Control Id="Y" Type="PushButton" X="110" Y="82" Width="60" Height="18" TabSkip="yes" Text="&amp;Yes"><Publish Event="EndDialog" Value="ErrorYes">1</Publish></Control>
+        <Control Id="N" Type="PushButton" X="110" Y="82" Width="60" Height="18" TabSkip="yes" Text="&amp;No"><Publish Event="EndDialog" Value="ErrorNo">1</Publish></Control>
+        <Control Id="C" Type="PushButton" X="110" Y="82" Width="60" Height="18" TabSkip="yes" Text="Cancel"><Publish Event="EndDialog" Value="ErrorCancel">1</Publish></Control>
+        <Control Id="A" Type="PushButton" X="110" Y="82" Width="60" Height="18" TabSkip="yes" Text="&amp;Stop"><Publish Event="EndDialog" Value="ErrorAbort">1</Publish></Control>
+        <Control Id="R" Type="PushButton" X="110" Y="82" Width="60" Height="18" TabSkip="yes" Text="&amp;Try again"><Publish Event="EndDialog" Value="ErrorRetry">1</Publish></Control>
+        <Control Id="I" Type="PushButton" X="110" Y="82" Width="60" Height="18" TabSkip="yes" Text="&amp;Ignore"><Publish Event="EndDialog" Value="ErrorIgnore">1</Publish></Control>
+        <Control Id="O" Type="PushButton" X="110" Y="82" Width="60" Height="18" TabSkip="yes" Text="OK"><Publish Event="EndDialog" Value="ErrorOk">1</Publish></Control>
+      </Dialog>
+      <!-- Windows looks for this name, and fails with 2803 without it. -->
+      <Dialog Id="FilesInUse" Width="330" Height="170" Title="[ProductName]" KeepModeless="yes">
+        <Control Id="Text" Type="Text" X="20" Y="16" Width="290" Height="16" NoPrefix="yes" Text="Close these programs, then choose Try again." />
+        <Control Id="Retry" Type="PushButton" X="186" Y="140" Width="60" Height="18" Default="yes" Text="&amp;Try again">
+          <Publish Event="EndDialog" Value="Retry">1</Publish>
+        </Control>
+        <Control Id="Exit" Type="PushButton" X="252" Y="140" Width="60" Height="18" Cancel="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="Exit">1</Publish>
+        </Control>
+        <Control Id="List" Type="ListBox" X="20" Y="38" Width="290" Height="90" Property="FileInUseProcess" Sunken="yes" TabSkip="yes" />
       </Dialog>
       <Dialog Id="FailedDlg" Width="330" Height="110" Title="[ProductName]">
         <Control Id="Text" Type="Text" X="20" Y="16" Width="290" Height="50" NoPrefix="yes"

@@ -64,6 +64,12 @@ package() {
     ui() { msiinfo export "$msi" InstallUISequence | tr -d '\r' | awk -F'\t' -v a="$1" '$1 == a { print $3 }'; }
     (($(ui FindRelatedProducts) < $(ui SetupDlg) && $(ui SetupDlg) < $(ui WorkingDlg) && $(ui WorkingDlg) < $(ui ExecuteAction))) ||
         die "the installer's windows are in the wrong order"
+    # A window Windows asks for and we lack, or a tab order through buttons it takes away, is an error box.
+    msiinfo export "$msi" Dialog | grep -qP '^FilesInUse\t' || die "the installer has no window for files in use"
+    msiinfo export "$msi" Control | tr -d '\r' | awk -F'\t' '$1 == "ProblemDlg" && $11 != "" { exit 1 }' ||
+        die "the error window would fail with 2814"
+    msiinfo export "$msi" Property | tr -d '\r' | grep -qP '^MSIRESTARTMANAGERCONTROL\tDisable$' ||
+        die "an upgrade would ask about our own services"
 }
 case "${1:-}" in
     --inside) compile; package; exit ;;

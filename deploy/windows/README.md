@@ -44,7 +44,8 @@ boost routing off, `UPDATES=off` to leave automatic updates off. With a log:
 only part of WiX and ignores some mistakes. Look at the result with
 `msiinfo export FILE.msi InstallExecuteSequence` (and `CustomAction`,
 `Environment`, `File`), and test on Windows: install, upgrade, an upgrade
-that fails, uninstall.
+that fails, uninstall. Upgrade by hand too, with the old version running: only then
+do the installer's own windows show.
 
 Never change `UpgradeCode`, not even when the product is renamed: new
 versions find the old one by it.
