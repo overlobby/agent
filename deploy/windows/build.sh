@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Builds the Windows programs and the installer, in Docker:
 #
-#   deploy/windows/build.sh OUT [SRC]    SRC: a source tree (default: this one)
+#   deploy/windows/build.sh OUT [SRC]              SRC: a source tree (default: this one)
+#   deploy/windows/build.sh --package OUT [SRC]    only the installer, from the programs in OUT
 #
 # Writes overlobby.exe, overlobby-app.exe and overlobby-windows-x86_64.msi to OUT.
-# Nothing is signed. Build the screens first
+# Nothing is signed: sign the programs, run --package to put them in a new
+# installer, and sign that. Build the screens first
 # (pnpm --filter @overlobby/client build), or the app says they are missing.
 #
 # Needs Microsoft's C++ and Windows SDK files from an installed Visual Studio
@@ -18,7 +20,7 @@ die() { echo "deploy/windows/build.sh: $*" >&2; exit 1; }
 target=x86_64-pc-windows-msvc
 
 # In the container: /src, /out, /cache, /msvc, /inc and /lib-sdk are mounted.
-inside() {
+compile() {
     export CARGO_HOME=/cache/cargo CARGO_TARGET_DIR=/cache/target HOME=/cache
     export CC_x86_64_pc_windows_msvc=clang-cl AR_x86_64_pc_windows_msvc=llvm-lib
     export CFLAGS_x86_64_pc_windows_msvc="--target=$target -Wno-unused-command-line-argument /imsvc/msvc/include /imsvc/inc/ucrt /imsvc/inc/um /imsvc/inc/shared"
@@ -28,6 +30,11 @@ inside() {
     cd /src
     cargo build --release --locked -p overlobby-agent -p overlobby-app --target "$target"
     cp "/cache/target/$target/release/overlobby.exe" "/cache/target/$target/release/overlobby-app.exe" /out/
+}
+
+# In the container: /src and /out are enough.
+package() {
+    cd /src
     local version
     version="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)"
     wixl --ext ui --arch x64 -D "Version=$version" -D Programs=/out -D Icon=/src/crates/app/res/app.ico -D Wintun=/opt/wintun \
@@ -58,24 +65,20 @@ inside() {
     (($(ui FindRelatedProducts) < $(ui SetupDlg) && $(ui SetupDlg) < $(ui WorkingDlg) && $(ui WorkingDlg) < $(ui ExecuteAction))) ||
         die "the installer's windows are in the wrong order"
 }
-if [[ ${1:-} == --inside ]]; then
-    inside
-    exit
-fi
+case "${1:-}" in
+    --inside) compile; package; exit ;;
+    --inside-package) package; exit ;;
+esac
 
-(($# == 1 || $# == 2)) || die "usage: build.sh OUT [SRC]"
+only_package=
+if [[ ${1:-} == --package ]]; then
+    only_package=1
+    shift
+fi
+(($# == 1 || $# == 2)) || die "usage: build.sh [--package] OUT [SRC]"
 mkdir -p "$1"
 out="$(cd "$1" && pwd)"
 src="$(cd "${2:-$here/../..}" && pwd)"
-# The newest version of each, by name.
-newest() { printf '%s\n' "$@" | sort -V | tail -1; }
-msvc="${MSVC_DIR:-$(newest "/mnt/c/Program Files"*"/Microsoft Visual Studio/"*/*/VC/Tools/MSVC/*)}"
-sdk="${WINSDK_DIR:-/mnt/c/Program Files (x86)/Windows Kits/10}"
-[[ -d $msvc/lib/x64 ]] || die "no Microsoft C++ libraries in $msvc (set MSVC_DIR)"
-lib="$(newest "$sdk/Lib/"*)"
-inc="$sdk/Include/${lib##*/}"
-[[ -d $lib/um/x64 && -d $inc/um ]] || die "no Windows SDK in $sdk (set WINSDK_DIR)"
-[[ -f $src/apps/client/dist/index.html ]] || echo "note: $src has no built screens; the app will say so" >&2
 
 cache="$here/../../target/windows"
 mkdir -p "$cache"
@@ -89,8 +92,26 @@ build=(docker build -q -t overlobby-windows-build "$here")
     export DOCKER_CONFIG="$cache/docker-config"
     "${build[@]}" >/dev/null
 }
-docker run --rm --init --user "$(id -u):$(id -g)" \
-    -v "$src:/src:ro" -v "$out:/out" -v "$cache:/cache" \
+# This script, not the one in SRC, which may be older.
+run=(docker run --rm --init --user "$(id -u):$(id -g)" -v "$here/build.sh:/build.sh:ro" -v "$src:/src:ro" -v "$out:/out")
+if [[ -n $only_package ]]; then
+    [[ -f $out/overlobby.exe && -f $out/overlobby-app.exe ]] || die "$out does not have both programs"
+    "${run[@]}" overlobby-windows-build bash /build.sh --inside-package
+    ls -l "$out"
+    exit
+fi
+
+# The newest version of each, by name.
+newest() { printf '%s\n' "$@" | sort -V | tail -1; }
+msvc="${MSVC_DIR:-$(newest "/mnt/c/Program Files"*"/Microsoft Visual Studio/"*/*/VC/Tools/MSVC/*)}"
+sdk="${WINSDK_DIR:-/mnt/c/Program Files (x86)/Windows Kits/10}"
+[[ -d $msvc/lib/x64 ]] || die "no Microsoft C++ libraries in $msvc (set MSVC_DIR)"
+lib="$(newest "$sdk/Lib/"*)"
+inc="$sdk/Include/${lib##*/}"
+[[ -d $lib/um/x64 && -d $inc/um ]] || die "no Windows SDK in $sdk (set WINSDK_DIR)"
+[[ -f $src/apps/client/dist/index.html ]] || echo "note: $src has no built screens; the app will say so" >&2
+
+"${run[@]}" -v "$cache:/cache" \
     -v "$msvc:/msvc:ro" -v "$inc:/inc:ro" -v "$lib:/lib-sdk:ro" \
-    overlobby-windows-build bash /src/deploy/windows/build.sh --inside
+    overlobby-windows-build bash /build.sh --inside
 ls -l "$out"

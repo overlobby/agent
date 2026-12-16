@@ -41,8 +41,11 @@ gh attestation verify overlobby-linux-x86_64 --repo overlobby/agent
 ```
 
 It names the commit the file was built from. The same works for
-`overlobby-linux-aarch64` (64-bit ARM, such as a Raspberry Pi) and
-`overlobby-windows-x86_64.msi`.
+`overlobby-linux-aarch64` (64-bit ARM, such as a Raspberry Pi).
+
+From 0.1.8 on, the Windows installer and its programs are signed instead
+(Properties, Digital Signatures). We check GitHub's attestation, then sign, which
+changes the files, so `gh` no longer recognises them.
 
 ## Help and security
 

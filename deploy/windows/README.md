@@ -2,7 +2,8 @@
 
 `build.sh OUT` builds `overlobby.exe`, `overlobby-app.exe` and
 `overlobby-windows-x86_64.msi` in Docker, without a Windows machine.
-`scripts/release.sh build` runs it for a release. Nothing is signed yet.
+`scripts/release.sh build` runs it for a release. It signs nothing: we sign both
+programs, run `build.sh --package OUT` to put them in a new installer, and sign that.
 
 It needs Microsoft's C++ and Windows SDK files from an installed Visual
 Studio Build Tools. On WSL they are found on drive C; elsewhere set

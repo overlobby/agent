@@ -68,5 +68,5 @@ the Visual C++ runtime installed.
 
 ## Open
 
-- Code signing is not done. Until then Windows warns about a downloaded installer, and
-  Smart App Control, where it is on, blocks it.
+- Our builds are signed, but your own are not: Windows warns about those, and
+  Smart App Control, where it is on, blocks them.
