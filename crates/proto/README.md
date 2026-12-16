@@ -190,6 +190,11 @@ pulls the rest with `SessionInfoRequest`, keeping a few requests in flight.
   ignore bytes after them): `ago_s` is seconds before the report, so the PoP
   turns it into a wall time with its own clock. The agent sends a report
   at once after a failover, and keeps the TLV in every later report.
+- `StatusReport` TLV 8 `addons_found`: mods such as Simple Voice Chat that
+  listen on their usual port on the agent's computer and can be an extra port
+  of one of its games, as profile ids with a space between them. TLV 9
+  `extras_answered` (`ExtraPort`, stride 11): extra ports where a program there
+  has answered someone.
 
 The fixture `control_status_report_v1` (stride 9) is frozen: only decoded, never
 regenerated.

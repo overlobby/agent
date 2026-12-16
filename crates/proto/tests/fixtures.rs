@@ -15,9 +15,9 @@ mod common;
 
 use common::{hex, unhex};
 use overlobby_proto::control::{
-    self, CloseReason, ControlMessage, EndpointRecord, ErrorMsg, FixedText, HandshakeFrame,
+    self, CloseReason, ControlMessage, EndpointRecord, ErrorMsg, ExtraPort, FixedText, HandshakeFrame,
     Keepalive, KeepaliveAck, LastFailover, List, MeshFrame, MtuProbe, MtuProbeAck, Ping,
-    PlayerReport, PlayerSample, Pong, PoolAddress, Reachability, SampleMethod, 
+    PlayerReport, PlayerSample, Pong, PoolAddress, Reachability, SampleMethod,
     PlayerRecord, SessionInfo, SessionInfoRequest, StatusReport, TunnelHealth,
     ENDPOINT_HOSTNAME_ROUTED, ENDPOINT_MESH, ENDPOINT_PROXY_V2,
 };
@@ -354,7 +354,7 @@ fn control_messages() {
     control_fixture(
         "control_status_report",
         &format!(
-            "StatusReport 0.1.0/linux, tunnel 9 reachable local rtt 300 (stride 13), last failover 2->1 gap 1180 ms 140 s ago (TLV 7); {mac_note}"
+            "StatusReport 0.1.0/linux, tunnel 9 reachable local rtt 300 (stride 13), last failover 2->1 gap 1180 ms 140 s ago (TLV 7), simple-voice-chat found (TLV 8), udp 30200 of tunnel 9 answered (TLV 9); {mac_note}"
         ),
         ControlMessage::StatusReport(StatusReport {
             agent_version: Some("0.1.0"),
@@ -366,6 +366,12 @@ fn control_messages() {
                 gap_ms: 1180,
                 ago_s: 140,
             }),
+            addons_found: Some("simple-voice-chat"),
+            extras_answered: List::Slice(&[ExtraPort {
+                tunnel_id: 9,
+                proto: 17,
+                public_port: 30_200,
+            }]),
         }),
     );
     let players = [

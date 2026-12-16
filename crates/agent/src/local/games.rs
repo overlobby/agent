@@ -81,6 +81,25 @@ fn running(ports: &[Listening], usual: &[Vec<Listening>], open: &[Listening]) ->
     (rivals().count() == 1).then_some(true)
 }
 
+/// The mods that run on their usual port here and can be an extra port of one
+/// of `games` (profile ids): each listens on every port its profile has.
+pub fn addons(games: &[String], open: &[Listening]) -> Vec<&'static str> {
+    overlobby_profiles::builtin()
+        .profiles()
+        .iter()
+        .filter(|p| p.extra_of.iter().any(|g| games.contains(g)))
+        .filter(|p| {
+            p.ports.iter().all(|q| {
+                open.contains(&Listening {
+                    tcp: q.transport == overlobby_profiles::Transport::Tcp,
+                    port: q.port,
+                })
+            })
+        })
+        .map(|p| p.id.as_str())
+        .collect()
+}
+
 pub fn games(website: Option<String>, game_host: Option<&str>) -> GamesV1 {
     let here = game_host.is_none_or(|h| h == "localhost" || h.parse::<std::net::Ipv4Addr>().is_ok_and(|a| a.is_loopback()));
     GamesV1 {
@@ -115,6 +134,16 @@ mod tests {
         );
         assert!(known(None).iter().all(|g| g.running.is_none()));
         assert!(!g.iter().any(|g| g.profile == "simple-voice-chat"), "goes with a game");
+    }
+
+    #[test]
+    fn a_mod_is_found_next_to_its_game() {
+        let games = |g: &str| vec!["valheim".to_owned(), g.to_owned()];
+        let open = |tcp| [Listening { tcp, port: 24454 }];
+        assert_eq!(addons(&games("minecraft-java"), &open(false)), ["simple-voice-chat"]);
+        assert!(addons(&games("minecraft-java"), &open(true)).is_empty(), "another protocol");
+        assert!(addons(&games("minecraft-bedrock"), &open(false)).is_empty(), "not its game");
+        assert!(addons(&games("minecraft-java"), &[]).is_empty());
     }
 
     #[test]

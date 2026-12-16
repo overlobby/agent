@@ -54,7 +54,7 @@ pub use session_info::{
     PROFILE_ID_LEN, SESSION_INFO_FORMAT,
 };
 pub use status::{
-    LastFailover, Reachability, StatusReport, TunnelHealth,
+    ExtraPort, LastFailover, Reachability, StatusReport, TunnelHealth,
     TUNNEL_HEALTH_V1_LEN,
 };
 

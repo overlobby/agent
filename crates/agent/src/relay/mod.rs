@@ -16,7 +16,7 @@ use std::sync::Arc;
 use smoltcp::iface::SocketHandle;
 use smoltcp::socket::tcp::State as TcpState;
 use smoltcp::wire::{IpAddress, IpEndpoint};
-use overlobby_proto::control::{PlayerRecord, TunnelList, ENDPOINT_ALLOW_ONLY};
+use overlobby_proto::control::{ExtraPort, PlayerRecord, TunnelList, ENDPOINT_ALLOW_ONLY};
 use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, Notify};
 use tokio::task::JoinHandle;
@@ -251,6 +251,17 @@ pub struct Relay {
     inner_mtu: u16,
     /// The last [`Relay::poll`] stopped with data still moving.
     unfinished: bool,
+    /// Extra ports where the local program answered someone. At most one per
+    /// extra port in the list.
+    answered: BTreeSet<ExtraPort>,
+    /// One was added that the PoP has not been told of.
+    answered_new: bool,
+}
+
+/// `key` is answered: noted if it is at an extra port.
+fn note_answered(table: &Table, answered: &mut BTreeSet<ExtraPort>, key: &FlowKey) -> bool {
+    let e = table.endpoint(*key.public.ip(), key.proto, key.public.port()).filter(|(e, _)| e.is_extra());
+    e.is_some_and(|(e, _)| answered.insert(ExtraPort { tunnel_id: e.tunnel_id, proto: e.proto, public_port: e.public_port }))
 }
 
 fn count_down<K: std::hash::Hash + Eq>(map: &mut HashMap<K, usize>, k: K) {
@@ -309,7 +320,22 @@ impl Relay {
             counters: Counters::default(),
             inner_mtu: overlobby_proto::mtu::DEFAULT_INNER_MTU,
             unfinished: false,
+            answered: BTreeSet::new(),
+            answered_new: false,
         }
+    }
+
+    /// Extra ports where the local program answered someone and that the
+    /// agent still has.
+    pub fn answered(&mut self) -> &BTreeSet<ExtraPort> {
+        let list = &self.table.list.endpoints;
+        self.answered.retain(|a| list.iter().any(|e| e.is_extra() && (e.tunnel_id, e.proto, e.public_port) == (a.tunnel_id, a.proto, a.public_port)));
+        &self.answered
+    }
+
+    /// Whether there is a new one since the last call.
+    pub fn take_answered_new(&mut self) -> bool {
+        std::mem::take(&mut self.answered_new)
     }
 
     pub fn set_inner_mtu(&mut self, mtu: u16) {
@@ -629,6 +655,7 @@ impl Relay {
         let Some(link) = self.flows.outbound(&key, now) else { return };
         if self.flows.get(&key).is_some_and(|f| f.packets_out == 1) {
             self.loopback.answered(*key.player.ip());
+            self.answered_new |= note_answered(&self.table, &mut self.answered, &key);
         }
         let ident = (id as u16) ^ (now as u16);
         let fits = data.len() + 28 <= usize::from(self.inner_mtu);
@@ -879,6 +906,7 @@ impl Relay {
                 c.handshaking = false;
                 self.half_open.remove(&(c.route.tunnel_id, c.id));
                 self.loopback.answered(*c.key.player.ip());
+                self.answered_new |= note_answered(&self.table, &mut self.answered, &c.key);
             }
             let max = buffers::chunk(c.rx);
             // Player to game server, only as fast as the writer takes it.
@@ -1141,6 +1169,33 @@ mod tests {
         l.udp_reply(1, id, &data);
         let reply = parse(&l.out[0].1).unwrap();
         assert_eq!((reply.dst_sock(), reply.udp_payload(&l.out[0].1)), (Some(player(1, 5000)), Some(&b"hi"[..])));
+        assert!(!l.take_answered_new(), "the game's own port is no extra");
+    }
+
+    #[tokio::test]
+    async fn an_extra_port_works_once_its_program_answers() {
+        let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        server.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
+        let std::net::SocketAddr::V4(addr) = server.local_addr().unwrap() else { panic!() };
+        let (mut l, mut rx) = relay(addr, opts());
+        let extra = EndpointRecord {
+            flags: overlobby_proto::control::ENDPOINT_EXTRA,
+            profile: overlobby_proto::control::FixedText::lossy("simple-voice-chat"),
+            ..EndpointRecord::new(1, 1, PROTO_UDP, 30200, 1)
+        };
+        l.table.list.endpoints.push(extra);
+        l.table.set_extra(1, "simple-voice-chat", addr.port());
+        l.inbound(0, 1, &build_udp(player(1, 5000), SocketAddrV4::new(POOL, 30200), b"one", 1).unwrap()).unwrap();
+        let (_, from) = server.recv_from(&mut [0; 64]).unwrap();
+        assert!(l.answered().is_empty() && !l.take_answered_new(), "a packet alone shows nothing");
+        server.send_to(b"hi", from).unwrap();
+        let Some(Event::UdpReply { id, data }) = rx.recv().await else { panic!("no reply") };
+        l.udp_reply(1, id, &data);
+        let port = ExtraPort { tunnel_id: 1, proto: PROTO_UDP, public_port: 30200 };
+        assert!(l.take_answered_new() && !l.take_answered_new());
+        assert_eq!(l.answered().iter().copied().collect::<Vec<_>>(), [port]);
+        l.table.list.endpoints.pop();
+        assert!(l.answered().is_empty(), "taken away");
     }
 
     #[tokio::test]

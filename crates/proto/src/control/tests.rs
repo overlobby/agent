@@ -81,6 +81,18 @@ pub(crate) fn samples() -> std::vec::Vec<ControlMessage<'static>> {
             local_rtt_us: 0,
         },
     ];
+    static EXTRAS: [ExtraPort; 2] = [
+        ExtraPort {
+            tunnel_id: 9,
+            proto: 17,
+            public_port: 30_200,
+        },
+        ExtraPort {
+            tunnel_id: 10,
+            proto: 6,
+            public_port: 30_201,
+        },
+    ];
     static PLAYERS: [PlayerSample; 2] = [
         quality_tests::sample_tcp_join(),
         quality_tests::sample_relayed(),
@@ -181,6 +193,8 @@ pub(crate) fn samples() -> std::vec::Vec<ControlMessage<'static>> {
                 gap_ms: 1_180,
                 ago_s: 140,
             }),
+            addons_found: Some("simple-voice-chat"),
+            extras_answered: List::Slice(&EXTRAS),
         }),
         ControlMessage::StatusReport(StatusReport::default()),
         ControlMessage::PlayerReport(PlayerReport {

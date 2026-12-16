@@ -558,12 +558,14 @@ fn main() {
                             let local: Vec<String> = r.tunnels.iter().map(|t| format!("{}:{}", t.tunnel_id, t.local_rtt_us)).collect();
                             let health: Vec<String> = r.tunnels.iter().map(|t| format!("{}:{:?}", t.tunnel_id, t.state)).collect();
                             event(&format!(
-                                "status-report os={:?} tunnels={} health={} local_rtt_us={} last_failover={:?}",
+                                "status-report os={:?} tunnels={} health={} local_rtt_us={} last_failover={:?} addons={:?} extras={:?}",
                                 r.os,
                                 r.tunnels.len(),
                                 health.join(","),
                                 local.join(","),
-                                r.last_failover.map(|f| (f.from_pop, f.to_pop, f.gap_ms, f.ago_s))
+                                r.last_failover.map(|f| (f.from_pop, f.to_pop, f.gap_ms, f.ago_s)),
+                                r.addons_found,
+                                r.extras_answered.iter().map(|e| (e.tunnel_id, e.public_port)).collect::<Vec<_>>()
                             ));
                         }
                         ControlMessage::Close(reason) => {

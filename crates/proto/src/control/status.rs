@@ -12,12 +12,14 @@
 //! | 2 | `os` | UTF-8 |
 //! | 6 | `tunnels` | record list of [`TunnelHealth`] (see [`super::List`]) |
 //! | 7 | `last_failover` | [`LastFailover`]: `from_pop` u16, `to_pop` u16, `gap_ms` u32, `ago_s` u32 |
+//! | 8 | `addons_found` | UTF-8: profile ids with a space between them |
+//! | 9 | `extras_answered` | record list of [`ExtraPort`] |
 //!
 //! A [`TunnelHealth`] record is `tunnel_id` u64, `state` u8 (revision 1, 9
 //! bytes), then `local_rtt_us` u32 (revision 2; 13
 //! bytes). Readers accept a stride of 9 or more: an older agent's records
 //! read with `local_rtt_us` 0 (unknown), and an older PoP reads the first 9
-//! bytes of a newer agent's records. An older PoP skips tag 7.
+//! bytes of a newer agent's records. An older PoP skips tags 7 to 9.
 
 use super::list::{List, Record, Sealed};
 use super::tlv::{self, SeenTags, TlvIter};
@@ -28,6 +30,8 @@ const TAG_AGENT_VERSION: u8 = 1;
 const TAG_OS: u8 = 2;
 const TAG_TUNNELS: u8 = 6;
 const TAG_LAST_FAILOVER: u8 = 7;
+const TAG_ADDONS_FOUND: u8 = 8;
+const TAG_EXTRAS_ANSWERED: u8 = 9;
 
 /// Bytes of the first revision of [`TunnelHealth`] (`tunnel_id`, `state`).
 pub const TUNNEL_HEALTH_V1_LEN: usize = 9;
@@ -117,6 +121,39 @@ impl Record for TunnelHealth {
     }
 }
 
+/// An extra port of a tunnel (`ENDPOINT_EXTRA`): `tunnel_id` u64, `proto` u8,
+/// `public_port` u16.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ExtraPort {
+    /// Tunnel id.
+    pub tunnel_id: u64,
+    /// IP protocol.
+    pub proto: u8,
+    /// Its public port.
+    pub public_port: u16,
+}
+
+impl Sealed for ExtraPort {}
+impl Record for ExtraPort {
+    const WIRE_LEN: usize = 8 + 1 + 2;
+
+    fn read(bytes: &[u8]) -> Result<Self, DecodeError> {
+        let mut r = Reader::new(bytes);
+        Ok(Self {
+            tunnel_id: r.u64()?,
+            proto: r.u8()?,
+            public_port: r.u16()?,
+        })
+    }
+
+    fn write(&self, out: &mut [u8]) -> Result<(), EncodeError> {
+        let mut w = Writer::new(out);
+        w.u64(self.tunnel_id)?;
+        w.u8(self.proto)?;
+        w.u16(self.public_port)
+    }
+}
+
 /// The agent's last failover (tag 7), sent in the first `StatusReport`
 /// after it and in every later one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -174,6 +211,13 @@ pub struct StatusReport<'a> {
     pub tunnels: List<'a, TunnelHealth>,
     /// The last failover, if there has been one.
     pub last_failover: Option<LastFailover>,
+    /// Mods that run on the agent's computer on their usual port and can be
+    /// an extra port of one of its games: profile ids with a space between
+    /// them.
+    pub addons_found: Option<&'a str>,
+    /// Extra ports where a program on the agent's computer has answered
+    /// someone.
+    pub extras_answered: List<'a, ExtraPort>,
 }
 
 impl Default for StatusReport<'_> {
@@ -183,6 +227,8 @@ impl Default for StatusReport<'_> {
             os: None,
             tunnels: List::empty(),
             last_failover: None,
+            addons_found: None,
+            extras_answered: List::empty(),
         }
     }
 }
@@ -200,6 +246,12 @@ impl<'a> StatusReport<'a> {
             + self
                 .last_failover
                 .map_or(0, |_| tlv::TLV_OVERHEAD + LastFailover::WIRE_LEN)
+            + s(self.addons_found)
+            + if self.extras_answered.is_empty() {
+                0
+            } else {
+                tlv::TLV_OVERHEAD + self.extras_answered.encoded_len()
+            }
     }
 
     pub(crate) fn decode_body(r: &mut Reader<'a>) -> Result<Self, DecodeError> {
@@ -225,6 +277,14 @@ impl<'a> StatusReport<'a> {
                     seen.see(tag)?;
                     out.last_failover = Some(LastFailover::read(v)?);
                 }
+                TAG_ADDONS_FOUND => {
+                    seen.see(tag)?;
+                    out.addons_found = Some(tlv::str_of(v)?);
+                }
+                TAG_EXTRAS_ANSWERED => {
+                    seen.see(tag)?;
+                    out.extras_answered = List::decode(&mut Reader::new(v))?;
+                }
                 _ => {}
             }
         }
@@ -247,6 +307,16 @@ impl<'a> StatusReport<'a> {
         }
         if let Some(f) = self.last_failover {
             tlv::put(w, TAG_LAST_FAILOVER, &f.bytes())?;
+        }
+        if let Some(s) = self.addons_found {
+            tlv::put(w, TAG_ADDONS_FOUND, s.as_bytes())?;
+        }
+        if !self.extras_answered.is_empty() {
+            let len = u16::try_from(self.extras_answered.encoded_len())
+                .map_err(|_| EncodeError::TooLong)?;
+            w.u8(TAG_EXTRAS_ANSWERED)?;
+            w.u16(len)?;
+            self.extras_answered.encode(w)?;
         }
         Ok(())
     }

@@ -19,16 +19,11 @@ const REFUSED_WITHIN: Duration = Duration::from_millis(200);
 
 /// Blocking, for up to [`REFUSED_WITHIN`] per closed port.
 pub fn check(target: SocketAddrV4) -> Reachability {
-    check_all(&[target])[0]
+    one(target, listening_ports().as_deref())
 }
 
-/// The same for several servers, reading the list of open ports once.
-pub fn check_all(targets: &[SocketAddrV4]) -> Vec<Reachability> {
-    let open = listening_ports();
-    targets.iter().map(|t| one(*t, open.as_deref())).collect()
-}
-
-fn one(target: SocketAddrV4, open: Option<&[Listening]>) -> Reachability {
+/// The same with the list of open ports at hand.
+pub fn one(target: SocketAddrV4, open: Option<&[Listening]>) -> Reachability {
     let Some(open) = open.filter(|_| on_this_computer(*target.ip())) else { return Reachability::Unknown };
     if open.contains(&Listening { tcp: false, port: target.port() }) {
         Reachability::Reachable
@@ -39,7 +34,7 @@ fn one(target: SocketAddrV4, open: Option<&[Listening]>) -> Reachability {
     }
 }
 
-fn on_this_computer(ip: Ipv4Addr) -> bool {
+pub fn on_this_computer(ip: Ipv4Addr) -> bool {
     ip.is_loopback() || UdpSocket::bind(SocketAddrV4::new(ip, 0)).is_ok()
 }
 

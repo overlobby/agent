@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use overlobby_proto::control::{LastFailover, List, Reachability, StatusReport, TunnelHealth, TunnelList};
+use overlobby_proto::control::{ExtraPort, LastFailover, List, Reachability, StatusReport, TunnelHealth, TunnelList};
 use overlobby_proto::handshake::Refusal;
 use overlobby_proto::keys::{PublicKey, StaticKeypair};
 use overlobby_proto::poplist::PopListVerifyingKey;
@@ -43,6 +43,8 @@ use crate::{poplist, tunnels};
 
 const INPUT_QUEUE: usize = 4096;
 const HEALTH_EVERY_MS: Ms = 30_000;
+/// The status report is one datagram.
+const MAX_EXTRAS_REPORTED: usize = 16;
 /// A claimed agent that every PoP has refused to know for this long was
 /// removed from its account. A new claim reaches them within seconds.
 const REMOVED_AFTER_MS: Ms = 120_000;
@@ -75,6 +77,8 @@ pub enum Input {
     /// connect took (the local leg of a player's ping; `None` when it failed).
     /// The target it tried comes with it: an answer about an old one is dropped.
     Health(u64, Reachability, Option<u32>, SocketAddrV4),
+    /// Mods that run on this computer next to its games, by profile.
+    Addons(Vec<&'static str>),
     /// What a local server is ([`crate::guard`]).
     Asked(guard::Server, guard::Verdict),
     /// Local host names looked up again: tunnel id (`None`: the game host)
@@ -241,6 +245,7 @@ struct Agent {
     prev_active: Option<u16>,
     last_failover: Option<(FailoverView, Ms)>,
     health: HashMap<u64, Reachability>,
+    addons: Vec<&'static str>,
     health_next: Ms,
     /// Per-player quality from the PoPs' reports.
     quality: Quality,
@@ -593,6 +598,7 @@ async fn run_async(s: Setup) -> anyhow::Result<()> {
         prev_active: None,
         last_failover: None,
         health: HashMap::new(),
+        addons: Vec::new(),
         health_next: 2_000,
         quality: Quality::new(),
         link_stats: LinkStats::default(),
@@ -829,6 +835,12 @@ impl Agent {
                     self.resolve_soon(now);
                 }
             }
+            Input::Addons(found) => {
+                if self.addons != found {
+                    self.addons = found;
+                    self.mgr.status_changed();
+                }
+            }
             Input::Asked(server, verdict) => self.on_asked(now, server, verdict),
             Input::Resolved(found) => self.on_resolved(now, found),
             Input::PopList(r) => {
@@ -1034,6 +1046,9 @@ impl Agent {
             self.health_next = now + HEALTH_EVERY_MS;
             self.check_health();
             self.look_at_servers(now);
+        }
+        if self.relay.core.take_answered_new() {
+            self.mgr.status_changed();
         }
         self.ask_servers();
         if now >= self.resolve_next && !self.resolve_busy {
@@ -1534,6 +1549,8 @@ impl Agent {
         let table = self.relay.table();
         let mut seen = Vec::new();
         let mut udp = Vec::new();
+        // Games that could have a mod with a port of its own, and where each is.
+        let mut games = Vec::new();
         for e in table.list.endpoints.clone() {
             if seen.contains(&e.tunnel_id) {
                 continue;
@@ -1553,6 +1570,11 @@ impl Agent {
                 }
                 t => t.ok(),
             };
+            if let Some((t, _)) = target {
+                if let Some(game) = table.list.endpoints.iter().find(|o| o.tunnel_id == e.tunnel_id && !o.is_extra()) {
+                    games.push((game.profile.as_str().to_owned(), *t.ip()));
+                }
+            }
             if !has_tcp(table, e.tunnel_id) {
                 self.quality.on_local(e.tunnel_id, LocalProbe::NotMeasurable);
                 match target {
@@ -1581,13 +1603,24 @@ impl Agent {
                 let _ = tx.send(Input::Health(id, r, rtt, target)).await;
             });
         }
-        if udp.is_empty() {
+        games.retain(|(g, _)| overlobby_profiles::builtin().profiles().iter().any(|p| p.extra_of.contains(g)));
+        if games.is_empty() && !self.addons.is_empty() {
+            self.addons.clear();
+            self.mgr.status_changed();
+        }
+        if udp.is_empty() && games.is_empty() {
             return;
         }
         let tx = self.tx.clone();
         tokio::task::spawn_blocking(move || {
-            let targets: Vec<_> = udp.iter().map(|(_, t)| *t).collect();
-            for ((id, target), r) in udp.into_iter().zip(crate::udpcheck::check_all(&targets)) {
+            let open = crate::platform::listening_ports();
+            if !games.is_empty() {
+                let here: Vec<String> = games.into_iter().filter(|(_, ip)| crate::udpcheck::on_this_computer(*ip)).map(|(g, _)| g).collect();
+                let found = crate::local::games::addons(&here, open.as_deref().unwrap_or_default());
+                let _ = tx.blocking_send(Input::Addons(found));
+            }
+            for (id, target) in udp {
+                let r = crate::udpcheck::one(target, open.as_deref());
                 let _ = tx.blocking_send(Input::Health(id, r, None, target));
             }
         });
@@ -1632,6 +1665,8 @@ impl Agent {
             .collect();
         tunnels.sort_by_key(|t| t.tunnel_id);
         tunnels.truncate(64);
+        let addons = self.addons.join(" ");
+        let answered: Vec<ExtraPort> = self.relay.core.answered().iter().copied().take(MAX_EXTRAS_REPORTED).collect();
         let report = StatusReport {
             agent_version: Some(env!("CARGO_PKG_VERSION")),
             os: Some(&os),
@@ -1642,6 +1677,8 @@ impl Agent {
                 gap_ms: u32::try_from(f.gap_ms).unwrap_or(u32::MAX),
                 ago_s: u32::try_from(now.saturating_sub(*at) / 1000).unwrap_or(u32::MAX),
             }),
+            addons_found: (!addons.is_empty()).then_some(&addons),
+            extras_answered: List::Slice(&answered),
         };
         self.mgr.send_status(now, &report);
     }
