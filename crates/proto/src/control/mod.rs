@@ -37,7 +37,7 @@ mod status;
 pub mod tlv;
 
 pub use list::{List, ListIter, Record};
-pub use mesh::{GoodbyeReason, LinkRecord, MeshMessage, PlayerPass, PlayerRelay, Probe, ProbeReply};
+pub use mesh::{GoodbyeReason, LinkRecord, MeshMessage, PlayerPass, PlayerRelay, PlayersHere, Probe, ProbeReply};
 pub use quality::{
     MeshLeg, PlayerReport, PlayerSample, ReportParts, SampleMethod, MAX_REPORT_PARTS,
     MAX_SAMPLES_PER_REPORT, MAX_SAMPLES_PER_REPORT_PART, PLAYER_SAMPLE_LEN, REPORT_TRUNCATED,

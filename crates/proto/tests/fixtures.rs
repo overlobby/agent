@@ -464,7 +464,7 @@ fn control_status_report_from_older_agent() {
     assert_eq!(s.tunnels.to_vec()[0].local_rtt_us(), None);
 }
 
-/// Mesh control messages (types 0x20-0x29) as they go on a mesh
+/// Mesh control messages (types 0x20-0x2a) as they go on a mesh
 /// control session.
 #[test]
 fn mesh_messages() {
@@ -591,6 +591,11 @@ fn mesh_messages() {
                 tunnel: 42,
                 player: "198.51.100.34:43000".parse().unwrap(),
             }),
+        ),
+        (
+            "mesh_players_here",
+            "PlayersHere tunnel 42, players 7",
+            MeshMessage::PlayersHere(PlayersHere { tunnel: 42, players: 7 }),
         ),
     ];
     for (name, comment, m) in cases {
