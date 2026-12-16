@@ -248,6 +248,7 @@ every body may grow at its end and readers ignore trailing bytes.
 | 0x26 | `RouteNack` | `agent` [32], `flags` u8 (bit 0 a record follows), one 56-byte `LinkRecord` if flagged |
 | 0x27 | `Goodbye` | `reason` u8 (0 unspecified, 1 draining, 2 shutting down) |
 | 0x28 | `PlayerRelay` | `agent` [32], `report_id` u32, `part` u8, `parts` u8 (`part < parts <= 8`), `flags` u16 (bit 0 truncated), record list of `PlayerSample` (at most 30 per part, `MAX_SAMPLES_PER_RELAY_PART`) |
+| 0x29 | `PlayerPass` | `id` [16], `tunnel` u64, `player_addr` u32, `player_port` u16 |
 
 A `LinkRecord` (56 bytes): `agent` [32] (the agent's static key), `pop` u16
 (the holder; must be the sender), `role` u8 (1 active, 2 standby), `flags`

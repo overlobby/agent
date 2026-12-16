@@ -21,12 +21,18 @@
 //! | `0x26` | `RouteNack` | `agent` [32], `flags` u8 (bit 0: a record follows), then one [`LinkRecord`] (56 bytes) if flagged |
 //! | `0x27` | `Goodbye` | `reason` u8 (0 unspecified, 1 draining, 2 shutting down) |
 //! | `0x28` | `PlayerRelay` | `agent` [32], `report_id` u32, `part` u8, `parts` u8 (`part < parts <= 8`), `flags` u16 (bit 0 truncated), record list of [`PlayerSample`] (at most 30) |
+//! | `0x29` | `PlayerPass` | `id` [16], `tunnel` u64, `player_addr` u32, `player_port` u16 |
 //!
 //! `PlayerRelay` goes from the PoP a player entered at to
 //! the PoP whose link carries that player's traffic to the agent (the *via*
 //! PoP), which checks it and merges the samples into its next
 //! `PlayerReport` to the agent. No acknowledgement: the next relay replaces
 //! the last. A daemon older than this type ignores it (`Ok(None)`).
+//!
+//! `PlayerPass` says that a player who entered at the sender is about to
+//! arrive at the receiver over a TCP connection of the sender's, which
+//! names the same `id`. It is sent more than once, because nothing
+//! acknowledges it, and is good for one connection.
 //!
 //! A [`LinkRecord`] is 56 bytes:
 //!
@@ -48,6 +54,7 @@ use crate::envelope::Header;
 use crate::session::LinkRole;
 use crate::wire::{ensure_len, Reader, Writer};
 use crate::{DecodeError, EncodeError, MAX_DATAGRAM_LEN};
+use core::net::{Ipv4Addr, SocketAddrV4};
 
 /// `LinkUpdate` type byte.
 pub const TYPE_LINK_UPDATE: u8 = 0x20;
@@ -67,6 +74,8 @@ pub const TYPE_ROUTE_NACK: u8 = 0x26;
 pub const TYPE_GOODBYE: u8 = 0x27;
 /// `PlayerRelay` type byte.
 pub const TYPE_PLAYER_RELAY: u8 = 0x28;
+/// `PlayerPass` type byte.
+pub const TYPE_PLAYER_PASS: u8 = 0x29;
 
 /// [`LinkRecord`] flag: the holder can forward on this link now.
 pub const RECORD_USABLE: u8 = 1 << 0;
@@ -307,6 +316,20 @@ impl<'a> PlayerRelay<'a> {
     }
 }
 
+/// `PlayerPass` body: a player the sender passes on to the receiver.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayerPass {
+    /// Random, good for one connection. The sender's TCP connection starts
+    /// with it.
+    pub id: [u8; 16],
+    /// The tunnel the player joins.
+    pub tunnel: u64,
+    /// The player, as the sender saw them.
+    pub player: SocketAddrV4,
+}
+
+const PASS_LEN: usize = 16 + 8 + 4 + 2;
+
 /// A decoded mesh control message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MeshMessage<'a> {
@@ -351,6 +374,8 @@ pub enum MeshMessage<'a> {
     Goodbye(GoodbyeReason),
     /// `0x28`: player samples for the via PoP.
     PlayerRelay(PlayerRelay<'a>),
+    /// `0x29`: a player about to arrive from the sender.
+    PlayerPass(PlayerPass),
 }
 
 impl<'a> MeshMessage<'a> {
@@ -366,6 +391,7 @@ impl<'a> MeshMessage<'a> {
             Self::RouteNack { .. } => TYPE_ROUTE_NACK,
             Self::Goodbye(_) => TYPE_GOODBYE,
             Self::PlayerRelay(_) => TYPE_PLAYER_RELAY,
+            Self::PlayerPass(_) => TYPE_PLAYER_PASS,
         }
     }
 
@@ -381,6 +407,7 @@ impl<'a> MeshMessage<'a> {
             Self::RouteNack { record, .. } => 32 + 1 + record.map_or(0, |_| LINK_RECORD_LEN),
             Self::Goodbye(_) => 1,
             Self::PlayerRelay(p) => RELAY_FIXED + p.samples.encoded_len(),
+            Self::PlayerPass(_) => PASS_LEN,
         }
     }
 
@@ -451,6 +478,11 @@ impl<'a> MeshMessage<'a> {
                     samples,
                 })
             }
+            TYPE_PLAYER_PASS => Self::PlayerPass(PlayerPass {
+                id: r.array()?,
+                tunnel: r.u64()?,
+                player: SocketAddrV4::new(Ipv4Addr::from(r.u32()?), r.u16()?),
+            }),
             _ => return Ok(None),
         }))
     }
@@ -518,6 +550,12 @@ impl<'a> MeshMessage<'a> {
                 w.u8(p.parts)?;
                 w.u16(p.flags)?;
                 p.samples.encode(&mut w)?;
+            }
+            Self::PlayerPass(p) => {
+                w.put(&p.id)?;
+                w.u64(p.tunnel)?;
+                w.u32(u32::from(*p.player.ip()))?;
+                w.u16(p.player.port())?;
             }
         }
         Ok(w.pos())
@@ -623,6 +661,11 @@ mod tests {
                 flags: 0,
                 samples: List::empty(),
             }),
+            MeshMessage::PlayerPass(PlayerPass {
+                id: [0x5c; 16],
+                tunnel: 42,
+                player: SocketAddrV4::new(Ipv4Addr::new(198, 51, 100, 18), 43000),
+            }),
         ]
     }
 
@@ -686,9 +729,9 @@ mod tests {
 
     #[test]
     fn unknown_mesh_types_are_ignored_not_errors() {
-        // 0x28 (`PlayerRelay`) was unknown at first, and decoded to
-        // `None` like these do now: an older daemon ignores it.
-        for t in 0x29..=0x3f {
+        // 0x28 and 0x29 were unknown at first, and decoded to `None` like
+        // these do now: an older daemon ignores them.
+        for t in 0x2a..=0x3f {
             assert_eq!(
                 MeshMessage::decode(MeshFrame {
                     msg_type: t,

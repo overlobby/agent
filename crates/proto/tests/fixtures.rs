@@ -464,7 +464,7 @@ fn control_status_report_from_older_agent() {
     assert_eq!(s.tunnels.to_vec()[0].local_rtt_us(), None);
 }
 
-/// Mesh control messages (types 0x20-0x27) as they go on a mesh
+/// Mesh control messages (types 0x20-0x29) as they go on a mesh
 /// control session.
 #[test]
 fn mesh_messages() {
@@ -581,6 +581,15 @@ fn mesh_messages() {
                 parts: 1,
                 flags: 0,
                 samples: List::Slice(&relay_samples),
+            }),
+        ),
+        (
+            "mesh_player_pass",
+            "PlayerPass id 5c.., tunnel 42, player 198.51.100.34:43000",
+            MeshMessage::PlayerPass(PlayerPass {
+                id: [0x5c; 16],
+                tunnel: 42,
+                player: "198.51.100.34:43000".parse().unwrap(),
             }),
         ),
     ];
