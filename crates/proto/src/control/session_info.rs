@@ -52,6 +52,10 @@ pub const ENDPOINT_ALLOW_ONLY: u16 = 1 << 3;
 /// mod's. `profile` is then the extra's; a tunnel has each at most once per
 /// transport.
 pub const ENDPOINT_EXTRA: u16 = 1 << 4;
+/// An extra port with a web page. Also [`ENDPOINT_HOSTNAME_ROUTED`]: browsers
+/// connect to a PoP, and each connection it makes to `alias_port` holds an
+/// encrypted stream ([`crate::stream`]) with the HTTP inside.
+pub const ENDPOINT_WEB: u16 = 1 << 5;
 
 /// Width of [`EndpointRecord::profile`] on the wire (the profile id limit of
 /// crates/profiles).
@@ -256,6 +260,11 @@ impl EndpointRecord {
     /// [`ENDPOINT_EXTRA`].
     pub const fn is_extra(&self) -> bool {
         self.flags & ENDPOINT_EXTRA != 0
+    }
+
+    /// [`ENDPOINT_WEB`].
+    pub const fn is_web(&self) -> bool {
+        self.flags & ENDPOINT_WEB != 0
     }
 
     /// Whether an inner packet with destination port `port` (and protocol

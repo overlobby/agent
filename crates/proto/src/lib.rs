@@ -49,6 +49,8 @@ pub mod nat;
 pub mod replay;
 pub mod seq;
 pub mod session;
+#[cfg(feature = "std")]
+pub mod stream;
 pub mod version;
 mod wire;
 

@@ -1,12 +1,14 @@
 //! Delivery to the game server, without privileges. Inner
 //! packets end in the agent: UDP is relayed per flow through ordinary sockets, TCP
 //! through a userspace stack. Each player's local sockets use their own
-//! 127.x address when the game server is on loopback.
+//! 127.x address when the game server is on loopback. A game's web page is TCP
+//! too, but arrives encrypted ([`web`]).
 
 pub mod buffers;
 pub mod loopback;
 pub mod proxy;
 pub mod tcp;
+pub mod web;
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
@@ -201,6 +203,8 @@ pub struct Options {
     /// Boost routing: the interface that relayed connections
     /// leave by, which is never the adapter their packets came from.
     pub outside: Option<Arc<AtomicU32>>,
+    /// For the streams of web pages. Without it none are served.
+    pub web: Option<Arc<web::Keys>>,
 }
 
 /// Keeps a relayed connection to `to` out of boost routing's adapter.
@@ -232,9 +236,10 @@ pub struct Relay {
     backlog: bool,
     conns: HashMap<u64, Conn>,
     conn_by_key: HashMap<FlowKey, u64>,
+    /// By [`Route::share`], like the next two.
     tcp_per_tunnel: HashMap<u64, usize>,
     tcp_per_player: HashMap<(u64, Ipv4Addr), usize>,
-    /// Connections whose player has not finished the handshake: (tunnel,
+    /// Connections whose player has not finished the handshake: (share,
     /// id). Ids grow, so the first of a tunnel is its oldest.
     half_open: BTreeSet<(u64, u64)>,
     pub loopback: loopback::LoopbackPool,
@@ -348,7 +353,7 @@ impl Relay {
     }
 
     pub fn players(&self) -> usize {
-        let mut p: Vec<Ipv4Addr> = self.flows.iter().map(|(k, _)| *k.player.ip()).collect();
+        let mut p: Vec<Ipv4Addr> = self.player_flows().map(|(k, _)| *k.player.ip()).collect();
         p.sort_unstable();
         p.dedup();
         p.len()
@@ -358,6 +363,12 @@ impl Relay {
         &self.flows
     }
 
+    /// The flows of players. Whoever looks at a web page is none.
+    pub fn player_flows(&self) -> impl Iterator<Item = (&FlowKey, &crate::datapath::flows::Flow)> {
+        let web = |k: &FlowKey| self.conn_by_key.get(k).and_then(|id| self.conns.get(id)).is_some_and(|c| c.route.web);
+        self.flows.iter().filter(move |(k, _)| !web(k))
+    }
+
     /// The 127.x address of each player who is on now.
     pub fn loopback_addresses(&self) -> HashMap<Ipv4Addr, Ipv4Addr> {
         self.flows.iter().filter_map(|(k, _)| Some((*k.player.ip(), self.loopback.lookup(*k.player.ip())?))).collect()
@@ -365,7 +376,7 @@ impl Relay {
 
     /// Distinct player addresses per tunnel.
     pub fn players_by_tunnel(&self) -> HashMap<u64, usize> {
-        crate::datapath::flows::players_by_tunnel(self.flows.iter())
+        crate::datapath::flows::players_by_tunnel(self.player_flows())
     }
 
     /// Buffer memory reserved for TCP connections, and its cap, in bytes.
@@ -685,17 +696,17 @@ impl Relay {
             if !packet::checksums_ok(pkt) {
                 return Err(self.drop(Drop::Malformed));
             }
-            let tunnel = route.tunnel_id;
-            let n = self.tcp_per_tunnel.get(&tunnel).copied().unwrap_or(0);
-            let mine = self.tcp_per_player.get(&(tunnel, *key.player.ip())).copied().unwrap_or(0);
+            let (tunnel, share) = (route.tunnel_id, route.share());
+            let n = self.tcp_per_tunnel.get(&share).copied().unwrap_or(0);
+            let mine = self.tcp_per_player.get(&(share, *key.player.ip())).copied().unwrap_or(0);
             // A full tunnel makes room by ending its oldest unfinished
             // handshake: a forged SYN costs us more than it costs to send.
-            if mine >= self.opts.max_tcp_per_player || (n >= self.opts.max_tcp_per_tunnel && !self.evict_half_open(Some(tunnel))) {
+            if mine >= self.opts.max_tcp_per_player || (n >= self.opts.max_tcp_per_tunnel && !self.evict_half_open(Some(share))) {
                 return Err(self.drop(Drop::TableFull));
             }
             let rx = match self.buffers.open() {
                 Some(rx) => Some(rx),
-                None if self.evict_half_open(Some(tunnel)) || self.evict_half_open(None) => self.buffers.open(),
+                None if self.evict_half_open(Some(share)) || self.evict_half_open(None) => self.buffers.open(),
                 None => None,
             };
             let Some(rx) = rx else {
@@ -745,10 +756,10 @@ impl Relay {
         Ok(())
     }
 
-    /// Ends the oldest connection of `tunnel` (or of any tunnel) whose
+    /// Ends the oldest connection of one [`Route::share`] (or of any) whose
     /// player has not finished the handshake. False: there is none.
-    fn evict_half_open(&mut self, tunnel: Option<u64>) -> bool {
-        let oldest = match tunnel {
+    fn evict_half_open(&mut self, share: Option<u64>) -> bool {
+        let oldest = match share {
             Some(t) => self.half_open.range((t, 0)..=(t, u64::MAX)).next(),
             None => self.half_open.iter().next(),
         };
@@ -780,9 +791,9 @@ impl Relay {
             .await;
             let _ = tx.send(Event::TcpConnected { id, result }).await;
         });
-        *self.tcp_per_tunnel.entry(route.tunnel_id).or_default() += 1;
-        *self.tcp_per_player.entry((route.tunnel_id, *key.player.ip())).or_default() += 1;
-        self.half_open.insert((route.tunnel_id, id));
+        *self.tcp_per_tunnel.entry(route.share()).or_default() += 1;
+        *self.tcp_per_player.entry((route.share(), *key.player.ip())).or_default() += 1;
+        self.half_open.insert((route.share(), id));
         self.counters.tcp_conns += 1;
         self.conn_by_key.insert(key, id);
         self.conns.insert(
@@ -831,6 +842,19 @@ impl Relay {
         let (mut rd, mut wr) = stream.into_split();
         let (to_tx, mut to_rx) = mpsc::channel::<Vec<u8>>(buffers::TO_LOCAL_DEPTH);
         let (from_tx, from_rx) = mpsc::channel::<Vec<u8>>(buffers::FROM_LOCAL_DEPTH);
+        if c.route.web {
+            let Some(keys) = self.opts.web.clone() else {
+                self.tcp.socket(c.handle).abort();
+                return;
+            };
+            let pipes = web::Pipes { to_local: to_rx, full: c.to_local_full.clone(), to_player: from_tx, notify: self.notify.clone() };
+            c.tasks = web::spawn(keys, c.route.tunnel_id, rd, wr, pipes, c.read_size.clone());
+            c.to_local = Some(to_tx);
+            c.from_local = Some(from_rx);
+            c.state = ConnState::Open { since: now };
+            self.tcp.socket(c.handle).pause_synack(false);
+            return;
+        }
         let header = proxy::connection(c.route.proxy, c.key.player, c.key.public);
         let (full, writer_notify) = (c.to_local_full.clone(), self.notify.clone());
         let read_size = c.read_size.clone();
@@ -904,7 +928,7 @@ impl Relay {
             }
             if c.handshaking && !matches!(s.state(), TcpState::Listen | TcpState::SynReceived | TcpState::Closed) {
                 c.handshaking = false;
-                self.half_open.remove(&(c.route.tunnel_id, c.id));
+                self.half_open.remove(&(c.route.share(), c.id));
                 self.loopback.answered(*c.key.player.ip());
                 self.answered_new |= note_answered(&self.table, &mut self.answered, &c.key);
             }
@@ -1042,13 +1066,13 @@ impl Relay {
         if let Some(send) = self.tcp.remove(&(c.key.player, c.key.public)) {
             self.buffers.close(c.rx, &send);
         }
-        self.half_open.remove(&(c.route.tunnel_id, id));
+        self.half_open.remove(&(c.route.share(), id));
         self.conn_by_key.remove(&c.key);
         self.flows.remove(&c.key);
-        if let Some(n) = self.tcp_per_tunnel.get_mut(&c.route.tunnel_id) {
+        if let Some(n) = self.tcp_per_tunnel.get_mut(&c.route.share()) {
             *n = n.saturating_sub(1);
         }
-        count_down(&mut self.tcp_per_player, (c.route.tunnel_id, *c.key.player.ip()));
+        count_down(&mut self.tcp_per_player, (c.route.share(), *c.key.player.ip()));
     }
 
     /// Idle UDP flows, and send buffers that are larger than needed. Runs
@@ -1124,7 +1148,7 @@ mod tests {
     }
 
     fn opts() -> Options {
-        Options { per_player_loopback: true, max_udp_per_tunnel: 8, max_udp_per_player: 3, max_tcp_per_tunnel: 8, max_tcp_per_player: 3, max_tcp_memory: 8 << 20, outside: None }
+        Options { per_player_loopback: true, max_udp_per_tunnel: 8, max_udp_per_player: 3, max_tcp_per_tunnel: 8, max_tcp_per_player: 3, max_tcp_memory: 8 << 20, outside: None, web: None }
     }
 
     fn player(ip: u8, port: u16) -> SocketAddrV4 {

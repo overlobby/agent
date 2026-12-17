@@ -1,0 +1,18 @@
+# BlueMap.
+# A 3D map of a Minecraft world, as a website the plugin serves by itself.
+schema = 1
+id = "bluemap"
+name = "BlueMap"
+revision = 1
+extra_of = ["minecraft-java"]
+web = true
+min_agent = "0.1.11"
+sources = [
+    "https://bluemap.bluecolored.de/wiki/configs/Webserver.html",
+    "port read on a running server with BlueMap 5.14, December 2026",
+]
+
+[[ports]]
+name = "web"
+port = 8100
+transport = "tcp"

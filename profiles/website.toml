@@ -1,0 +1,17 @@
+# Any website on the computer, next to any game.
+# The host sets the port; 80 is only where a website usually is.
+schema = 1
+id = "website"
+name = "Website"
+revision = 1
+extra_of = ["*"]
+web = true
+min_agent = "0.1.11"
+sources = [
+    "not applicable: no game-specific facts; port set by the host",
+]
+
+[[ports]]
+name = "web"
+port = 80
+transport = "tcp"

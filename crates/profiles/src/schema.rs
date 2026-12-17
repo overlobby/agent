@@ -340,6 +340,9 @@ fn default_revision() -> u32 {
     1
 }
 
+/// In [`Profile::extra_of`]: an extra every game can have.
+pub const ANY_GAME: &str = "*";
+
 /// A game profile: what a game needs from a tunnel.
 ///
 /// Each field's meaning is in its doc comment.
@@ -378,8 +381,12 @@ pub struct Profile {
     pub user_ports: bool,
     /// The games this is an extra port of, such as a voice mod. Then it is
     /// not a game of its own, and the port is one number next to the game's.
+    /// [`ANY_GAME`] stands for every game.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extra_of: Vec<String>,
+    /// The extra is a website, opened in a browser at an address of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub web: bool,
     /// DNS SRV service and protocol label, e.g. `_minecraft._tcp`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub srv: Option<String>,
@@ -630,10 +637,13 @@ impl Profile {
     }
 
     fn validate_extra(&self, issues: &mut Vec<Issue>) {
+        if self.web && (self.extra_of.is_empty() || !matches!(self.ports.as_slice(), [p] if p.transport == Transport::Tcp)) {
+            issues.push(Issue::WebNotOneTcpPort);
+        }
         if self.extra_of.is_empty() {
             return;
         }
-        for id in &self.extra_of {
+        for id in self.extra_of.iter().filter(|id| *id != ANY_GAME) {
             if let Err(reason) = check_slug(id, MAX_ID_LEN) {
                 issues.push(Issue::InvalidId {
                     id: id.clone(),
@@ -875,6 +885,8 @@ pub enum Issue {
     /// An `extra_of` profile with more than one port number, or with
     /// settings only a game can have.
     ExtraNotOnePort,
+    /// A `web` profile that is not an extra with one TCP port.
+    WebNotOneTcpPort,
     /// `ports` is empty.
     NoPorts,
     /// Every port is optional.
@@ -1013,6 +1025,7 @@ impl fmt::Display for Issue {
             Issue::ExtraNotOnePort => f.write_str(
                 "an `extra_of` profile is one port number, without a game's other settings",
             ),
+            Issue::WebNotOneTcpPort => f.write_str("a `web` profile is an extra with one TCP port"),
             Issue::NoPorts => f.write_str("ports must have at least one entry"),
             Issue::NoRequiredPort => f.write_str("at least one port must be required"),
             Issue::InvalidPortName { index, name, reason } => {

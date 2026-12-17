@@ -22,7 +22,8 @@
 //!       "outbound_via_tunnel": bool,
 //!       "outbound_exclude": ["steam-sdr" | "playfab"],
 //!       "user_ports": bool,
-//!       "extra_of": [string],          // ids of games; empty: a game itself
+//!       "extra_of": [string],          // ids of games, "*" for all; empty: a game itself
+//!       "web": bool,                   // an extra that is a website
 //!       "srv": string | null,
 //!       "join": null | { "address": "host" | "host-port" | "ip-port",
 //!                        "steam_connect": bool, "help": string | null },
@@ -73,6 +74,7 @@ struct ExportProfile<'a> {
     outbound_exclude: &'a [OutboundSet],
     user_ports: bool,
     extra_of: &'a [String],
+    web: bool,
     srv: Option<&'a str>,
     join: Option<ExportJoin<'a>>,
     sources: &'a [String],
@@ -115,6 +117,7 @@ impl<'a> ExportProfile<'a> {
             outbound_exclude: &p.outbound_exclude,
             user_ports: p.user_ports,
             extra_of: &p.extra_of,
+            web: p.web,
             srv: p.srv.as_deref(),
             join: p.join.as_ref().map(|j: &'a Join| ExportJoin {
                 address: j.address,

@@ -149,6 +149,7 @@ pub async fn run(o: Options, stop: impl Future<Output = ()>) -> anyhow::Result<(
         // All of them are this computer.
         max_tcp_per_player: MAX_TCP,
         outside: Some(lookup.outside.clone()),
+        web: None,
     };
     let table = Table::new(HashMap::new(), 120_000);
     let mut relay = Relay::new(table, opts, u64::from_le_bytes(seed), 0, events_tx);
@@ -528,6 +529,7 @@ impl Engine {
             udp_idle_ms: 0,
             guarded: false,
             bedrock_play: false,
+            web: false,
         };
         self.bytes.1 += pkt.len() as u64;
         if self.relay.inbound_to(now, 0, pkt, key, route).is_err() || !is_new || self.relay.flows().get(&key).is_none() {

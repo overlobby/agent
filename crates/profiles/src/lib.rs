@@ -25,7 +25,7 @@ mod test_rng;
 pub use registry::{builtin, BundleRevision, Registry};
 pub use schema::{
     Error, Issue, Join, JoinAddress, OutboundSet, Port, PortLayout, Probe, Profile, ProxyProtocol,
-    Routing, Transport, Validator, Version, Warning, ADMIN_PORTS, MAX_ID_LEN, MAX_PORT_NAME_LEN,
+    Routing, Transport, Validator, Version, Warning, ADMIN_PORTS, ANY_GAME, MAX_ID_LEN, MAX_PORT_NAME_LEN,
     SCHEMA_VERSION, UDP_IDLE_MAX, UDP_IDLE_MIN,
 };
 
@@ -619,6 +619,19 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(msg.starts_with("bad.toml: invalid profile\n  - "), "{msg}");
+    }
+
+    #[test]
+    fn web_profiles() {
+        let web = |extra: &str, port: &str| format!("{extra}\nweb = true\n{}", with_ports(port));
+        assert!(Profile::parse(&web("extra_of = [\"*\"]", TCP_25565)).is_ok());
+        has(&web("", TCP_25565), |i| *i == Issue::WebNotOneTcpPort);
+        has(&web("extra_of = [\"*\"]", "[[ports]]\nport = 1\ntransport = \"udp\"\n"), |i| *i == Issue::WebNotOneTcpPort);
+        for (id, port) in [("dynmap", 8123), ("bluemap", 8100), ("website", 80)] {
+            let p = builtin().get(id).unwrap();
+            assert!(p.web);
+            assert_eq!(p.extra_port(Transport::Tcp).map(|p| p.port), Some(port));
+        }
     }
 
     #[test]

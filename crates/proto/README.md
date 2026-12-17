@@ -25,6 +25,7 @@ The code wins over it.
 | `rand` | no | `SecureRandom`, `OsRandom` |
 | `keys` | no | `StaticSecret`, `PublicKey`, `StaticKeypair`, `Fingerprint` |
 | `handshake` | no | Noise IK initiator and responder (sans-IO) |
+| `stream` | no | Encrypted stream from a PoP to an agent, for a game's web page; format in the module docs |
 | `poplist` | no | Signed PoP list |
 | `release` | no | Signed release file of the host app; format in the module docs |
 | `sealed` | no | The pairing code, readable only by the agent it is for; format in the module docs |

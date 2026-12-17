@@ -239,10 +239,15 @@ pub struct Extra {
     pub name: Option<String>,
     /// "tcp" and "udp", those it uses.
     pub protocols: Vec<String>,
-    /// HOST:PORT players reach it at; null: not known.
+    /// HOST:PORT players reach it at; null: not known, as for a website,
+    /// which has an address of its own.
     pub address: Option<String>,
     /// HOST:PORT on this side; null: the port has to be set first.
     pub local_target: Option<String>,
+}
+
+fn is_web(profile: &str) -> bool {
+    overlobby_profiles::builtin().get(profile).is_some_and(|p| p.web)
 }
 
 fn extras(views: &[&TunnelView]) -> Vec<Extra> {
@@ -256,7 +261,7 @@ fn extras(views: &[&TunnelView]) -> Vec<Extra> {
             profile: v.profile.clone(),
             name: profile_name(&v.profile),
             protocols: vec![v.proto.clone()],
-            address: match v.public_port() {
+            address: match v.public_port().filter(|_| !is_web(&v.profile)) {
                 Some(p) if !v.label.is_empty() && !v.domain.is_empty() => Some(format!("{}.{}:{p}", v.label, v.domain)),
                 _ => v.public.clone(),
             },

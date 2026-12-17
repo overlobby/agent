@@ -1,0 +1,18 @@
+# Dynmap.
+# A live map of a Minecraft world, as a website the plugin serves by itself.
+schema = 1
+id = "dynmap"
+name = "Dynmap"
+revision = 1
+extra_of = ["minecraft-java"]
+web = true
+min_agent = "0.1.11"
+sources = [
+    "https://github.com/webbukkit/dynmap/wiki/Configuration.txt",
+    "port read on a running server with Dynmap 3.7, December 2026",
+]
+
+[[ports]]
+name = "web"
+port = 8123
+transport = "tcp"
