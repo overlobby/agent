@@ -2,8 +2,10 @@
 schema = 1
 id = "veloren"
 name = "Veloren"
-revision = 3
+revision = 4
+srv = "_veloren._tcp"
 sources = [
+    "https://github.com/veloren/veloren/blob/master/client/src/lib.rs",
     "https://github.com/veloren/veloren/blob/master/network/protocol/src/frame.rs",
     "https://book.veloren.net/players/server-hosting/on-your-pc.html",
     "https://book.veloren.net/players/server-hosting/on-docker.html",

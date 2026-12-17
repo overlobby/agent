@@ -1,10 +1,12 @@
 # Hytale.
-# QUIC over UDP.
+# QUIC over UDP. Follows SRV records since Update 8 (0.8.0).
 schema = 1
 id = "hytale"
 name = "Hytale"
-revision = 2
+revision = 3
+srv = "_hytale._udp"
 sources = [
+    "https://hytale.com/news/2026/12/update-8-patch-notes",
     "https://hytalewiki.org/wiki/Server",
     "https://hytale.com/news/2026/4/official-server-lists",
     "https://docs.fabricmc.net/players/installing-java/linux",

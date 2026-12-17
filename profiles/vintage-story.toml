@@ -3,8 +3,10 @@
 schema = 1
 id = "vintage-story"
 name = "Vintage Story"
-revision = 3
+revision = 4
+srv = "_vintagestory._tcp"
 sources = [
+    "https://wiki.vintagestory.at/Setting_up_a_Multiplayer_Server/en",
     "https://github.com/bluelightning32/vs-protocol/blob/main/dissector.cpp",
     "https://wiki.vintagestory.at/Guide:Dedicated_Server",
     "https://wiki.vintagestory.at/Server_Config",

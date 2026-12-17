@@ -18,7 +18,7 @@
       "additionalProperties": false,
       "required": [
         "id", "name", "schema", "revision", "routing", "matching_ports",
-        "port_layout", "outbound_via_tunnel", "outbound_exclude", "user_ports", "extra_of", "srv",
+        "port_layout", "outbound_via_tunnel", "outbound_exclude", "user_ports", "extra_of", "web", "srv",
         "join", "sources", "min_agent", "min_edge", "ports"
       ],
       "properties": {
@@ -32,7 +32,8 @@
         "outbound_via_tunnel": { "description": "Server's outbound traffic must leave through the tunnel.", "type": "boolean" },
         "outbound_exclude": { "type": "array", "items": { "$ref": "#/$defs/outbound_set" } },
         "user_ports": { "description": "Ports come from the tunnel; port entries then have port 0.", "type": "boolean" },
-        "extra_of": { "description": "Ids of the games this is an extra port of; empty for a game.", "type": "array", "items": { "type": "string" } },
+        "extra_of": { "description": "Ids of the games this is an extra port of, * for every game; empty for a game.", "type": "array", "items": { "type": "string" } },
+        "web": { "description": "An extra that is a website, opened in a browser at an address of its own.", "type": "boolean" },
         "srv": { "description": "DNS SRV label such as _minecraft._tcp.", "type": ["string", "null"] },
         "join": {
           "type": ["object", "null"],

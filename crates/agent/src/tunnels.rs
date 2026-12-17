@@ -129,9 +129,17 @@ pub struct Route {
     /// The UDP of a Bedrock game. Its server tells the player which address
     /// it was spoken to from, so that must not be a public one.
     pub bedrock_play: bool,
+    /// The tunnel's web page: an encrypted stream ([`crate::relay::web`]).
+    pub web: bool,
 }
 
 impl Route {
+    /// What its connections are counted under: browsers have a share of their
+    /// own, so that they never keep a player out.
+    pub fn share(&self) -> u64 {
+        if self.web { !self.tunnel_id } else { self.tunnel_id }
+    }
+
     /// The server to ask about for a player delivered to `addr`.
     pub fn server(&self, addr: SocketAddrV4) -> Server {
         Server {
@@ -416,6 +424,7 @@ impl Table {
             udp_idle_ms: idle.unwrap_or(self.default_udp_idle_ms),
             guarded: proto == PROTO_TCP && !e.is_hostname_routed(),
             bedrock_play: proto == PROTO_UDP && is_bedrock(e),
+            web: e.is_web(),
         })
     }
 

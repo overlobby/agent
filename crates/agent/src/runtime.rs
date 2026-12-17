@@ -3,7 +3,7 @@
 //! link manager, the relay, the tunnel table) and does all decisions, so
 //! nothing here needs locks.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{SocketAddr, SocketAddrV4};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -199,6 +199,13 @@ pub struct Setup {
 }
 
 /// The relay to the local game servers, and what it needs from the loop.
+/// The keys of every PoP: a browser's connection can come from any, also one
+/// that takes no new links.
+fn pop_keys(candidates: &[crate::linkmgr::Candidate], list: Option<&poplist::Loaded>) -> HashSet<PublicKey> {
+    let listed = list.iter().flat_map(|l| &l.list.pops).map(|p| p.static_key);
+    candidates.iter().map(|c| c.target.key).chain(listed).collect()
+}
+
 struct RelayState {
     core: Box<Relay>,
     events: mpsc::Receiver<relay::Event>,
@@ -236,6 +243,7 @@ struct Agent {
     paths: Paths,
     account: Option<String>,
     pop_list: Option<poplist::Loaded>,
+    web_keys: Arc<relay::web::Keys>,
     trusted: Vec<PopListVerifyingKey>,
     poplist_next: Ms,
     poplist_busy: bool,
@@ -553,6 +561,8 @@ async fn run_async(s: Setup) -> anyhow::Result<()> {
         }
         table.game_host = Some(h);
     }
+    let web_keys = Arc::new(relay::web::Keys::new(s.identity.secret().clone()));
+    web_keys.set_pops(pop_keys(&s.mgr.candidates, s.pop_list.as_ref()));
     let mut core = Relay::new(
         table,
         relay::Options {
@@ -563,6 +573,7 @@ async fn run_async(s: Setup) -> anyhow::Result<()> {
             max_tcp_memory: s.cfg.relay.tcp_buffer_mib << 20,
             outside: None,
             max_tcp_per_player: s.cfg.relay.max_tcp_per_player,
+            web: Some(web_keys.clone()),
         },
         u64::from_le_bytes(seed),
         clock.now(),
@@ -589,6 +600,7 @@ async fn run_async(s: Setup) -> anyhow::Result<()> {
         paths: s.paths,
         account: s.claim.as_ref().map(|c| c.account_label.clone()),
         pop_list: s.pop_list,
+        web_keys,
         trusted: s.trusted,
         poplist_next: POPLIST_FIRST_MS,
         poplist_busy: false,
@@ -856,6 +868,7 @@ impl Agent {
                             }
                         });
                         self.mgr.set_candidates(l.candidates());
+                        self.web_keys.set_pops(pop_keys(&self.mgr.candidates, Some(&l)));
                         self.pop_list = Some(l);
                     }
                     Ok(None) => tracing::debug!("PoP list is up to date"),
@@ -1475,7 +1488,7 @@ impl Agent {
 
     fn look_at_players(&mut self, now: Ms) {
         self.players_next = now + PLAYERS_EVERY_MS;
-        self.player_log.look(now, unix_s(), self.relay.core.flows().iter());
+        self.player_log.look(now, unix_s(), self.relay.core.player_flows());
     }
 
     fn save_players(&mut self) {
