@@ -1,11 +1,26 @@
+<img src="apps/client/public/favicon.svg" alt="" width="72">
+
 # Overlobby
 
 Host a game server from your own computer, without opening ports on your
-router. [overlobby.com](https://overlobby.com)
+router. Players install nothing.
 
-This is everything Overlobby runs on your computer. Players install nothing:
-they connect to one of our locations, which passes the game's traffic to this
+**[Download for Windows, Linux and Docker](https://overlobby.com/download/)**
+
+![A game in the app: players can join, and who played](.github/images/game.png)
+
+Players connect to one of our locations, which passes the game's traffic to this
 program, and this program passes it to your game server.
+
+## Boost
+
+On Windows, for games you join: your traffic takes the fastest of our locations.
+
+![The way to the game on a map, with the ping of each part](.github/images/boost.png)
+
+## What is here
+
+Everything Overlobby runs on your computer. Our servers and websites are not here.
 
 | Where | What |
 |---|---|
@@ -17,8 +32,6 @@ program, and this program passes it to your game server.
 | [`deploy/agent`](deploy/agent/README.md) | The Docker image |
 | [`deploy/windows`](deploy/windows/README.md) | The Windows installer |
 
-Our servers and websites are not here.
-
 ## Build it
 
 Needs stable Rust, Node and pnpm. The screens go into the program, so build
@@ -27,7 +40,7 @@ them first.
 ```sh
 pnpm install && pnpm build
 cargo build --release          # target/release/overlobby
-scripts/check.sh               # every check
+scripts/check.sh               # the checks, without the browser tests
 ```
 
 ## Check a download

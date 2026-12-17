@@ -23,6 +23,6 @@ cargo test -p overlobby-agent                     # or -p overlobby-proto
 crates/agent/tests/run.sh [netns]                 # also the network tests, without root
 pnpm --filter @overlobby/client dev               # the screens, with a mock agent
 pnpm --filter @overlobby/client test
-scripts/check.sh                                  # everything
+scripts/check.sh                                  # everything but the browser tests
 scripts/release.sh version|build                  # see its header
 ```

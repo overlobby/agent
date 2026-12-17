@@ -1,8 +1,8 @@
 //! Wire protocol between the Overlobby agent and the edge (PoPs), and between
 //! PoPs.
 //!
-//! The exact formats are in this crate's `README.md`. If it disagrees
-//! with the code, the code wins.
+//! The exact formats are in the module docs; `README.md` lists which module
+//! has which, and the rules for changing them.
 //!
 //! # Layers
 //!
