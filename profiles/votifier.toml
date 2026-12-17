@@ -1,0 +1,15 @@
+# Votes from Minecraft server lists: Votifier, NuVotifier and others like it.
+# A plugin with a port of its own, next to the game's. Server lists send votes to it.
+schema = 1
+id = "votifier"
+name = "Votifier"
+revision = 1
+extra_of = ["minecraft-java"]
+sources = [
+    "https://github.com/NuVotifier/NuVotifier",
+]
+
+[[ports]]
+name = "votes"
+port = 8192
+transport = "tcp"
