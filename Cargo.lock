@@ -2125,7 +2125,7 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
 name = "overlobby-agent"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "anyhow",
  "bytes",
@@ -2155,7 +2155,7 @@ dependencies = [
 
 [[package]]
 name = "overlobby-app"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -2169,7 +2169,7 @@ dependencies = [
 
 [[package]]
 name = "overlobby-profiles"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "serde",
  "serde_json",
@@ -2178,7 +2178,7 @@ dependencies = [
 
 [[package]]
 name = "overlobby-proto"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "base64",
  "ed25519-dalek",
