@@ -2,7 +2,8 @@
 //! the operator, verified against pinned keys, never accepted with a serial
 //! at or below the cached one, cached with its signature, and refreshed from
 //! any PoP's `GET /v1/poplist` or a mirror so the control plane is not
-//! needed. Unsigned JSON only with `--insecure-pop-list`.
+//! needed. While no PoP can be reached it comes from [`FALLBACK_URL`], so an
+//! agent whose PoPs all moved finds the new ones by itself. Unsigned JSON only with `--insecure-pop-list`.
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddrV4};
@@ -16,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::link::PopTarget;
 use crate::linkmgr::Candidate;
 use crate::paths::{write_atomic, Paths};
+use crate::time::Ms;
 
 pub const MAX_FILE: u64 = 4 << 20;
 
@@ -26,6 +28,43 @@ pub const BUILTIN_KEYS: &[&str] = &["KEkiS9ZBrSj0Z1XMpts6LoQtheQ1YS1ol1e0IqBFZbw
 /// The list a fresh install starts with; it then fetches newer ones from the
 /// PoPs. A copy of the list published last; the release build checks that.
 const BUILTIN_LIST: &[u8] = include_bytes!("../assets/poplist.signed");
+
+/// The newest list, away from the PoPs. Programs out there ask it for years:
+/// it must stay where it is.
+pub const FALLBACK_URL: &str = "https://dl.overlobby.com/poplist.signed";
+
+const LOST_FIRST_GAP_MS: Ms = 2 * 60_000;
+const LOST_LAST_GAP_MS: Ms = 30 * 60_000;
+
+/// When to ask for a list elsewhere while no PoP can be reached: at once,
+/// then after 2 minutes, 4, 8, up to every 30.
+#[derive(Debug, Default)]
+pub struct WhileLost {
+    /// The next time, and the wait after it. `None`: a PoP can be reached.
+    next: Option<(Ms, Ms)>,
+}
+
+impl WhileLost {
+    pub fn due(&mut self, now: Ms, lost: bool) -> bool {
+        if !lost {
+            self.next = None;
+            return false;
+        }
+        let (at, gap) = self.next.unwrap_or((now, LOST_FIRST_GAP_MS));
+        if now < at {
+            return false;
+        }
+        self.next = Some((now + gap, (gap * 2).min(LOST_LAST_GAP_MS)));
+        true
+    }
+}
+
+/// Where to ask while no PoP can be reached: mirrors, then ours, which a
+/// network with keys of its own has no use for.
+pub fn lost_urls(trusted: &[PopListVerifyingKey], mirrors: &[String]) -> Vec<String> {
+    let ours = (trusted.len() == BUILTIN_KEYS.len()).then(|| FALLBACK_URL.to_owned());
+    mirrors.iter().cloned().chain(ours).collect()
+}
 
 /// `None` on a network with keys of its own: our PoPs are not part of it.
 pub fn builtin(trusted: &[PopListVerifyingKey]) -> Option<Loaded> {
@@ -371,6 +410,22 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&d);
         // Refresh URLs: mirrors, then well-formed PoP hosts only.
         assert_eq!(refresh_urls(&l.list, &["https://m/x".into()]), vec!["https://m/x".to_string(), "https://fra.example.net:444/v1/poplist".into()]);
+    }
+
+    #[test]
+    fn asks_elsewhere_while_no_pop_can_be_reached() {
+        let mut w = WhileLost::default();
+        assert!(!w.due(0, false));
+        let asked = |w: &mut WhileLost, from: Ms| (0..7200).map(|s| from + s * 1000).filter(|&t| w.due(t, true)).map(|t| (t - from) / 60_000).collect::<Vec<_>>();
+        assert_eq!(asked(&mut w, 5_000), [0, 2, 6, 14, 30, 60, 90]);
+        // It starts over once a PoP was reached.
+        assert!(!w.due(8_000_000, false));
+        assert!(w.due(8_001_000, true));
+
+        let mirror = ["https://m/x".to_string()];
+        assert_eq!(lost_urls(&trusted_keys(&[]).unwrap(), &mirror), ["https://m/x", FALLBACK_URL]);
+        let dev = PopListSigningKey::from_seed(&[5; 32]).verifying_key().to_base64();
+        assert_eq!(lost_urls(&trusted_keys(&[dev]).unwrap(), &mirror), mirror);
     }
 
     #[test]

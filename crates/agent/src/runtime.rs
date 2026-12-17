@@ -247,6 +247,7 @@ struct Agent {
     trusted: Vec<PopListVerifyingKey>,
     poplist_next: Ms,
     poplist_busy: bool,
+    poplist_lost: poplist::WhileLost,
     last_links: Vec<PublicKey>,
     last_links_next: Ms,
     last_rx: HashMap<u16, Ms>,
@@ -604,6 +605,7 @@ async fn run_async(s: Setup) -> anyhow::Result<()> {
         trusted: s.trusted,
         poplist_next: POPLIST_FIRST_MS,
         poplist_busy: false,
+        poplist_lost: Default::default(),
         last_links: s.last_links,
         last_links_next: LAST_LINKS_EVERY_MS,
         last_rx: HashMap::new(),
@@ -1069,7 +1071,14 @@ impl Agent {
         }
         if now >= self.poplist_next && !self.poplist_busy {
             self.poplist_next = now + POPLIST_EVERY_MS;
-            self.refresh_pop_list();
+            self.refresh_pop_list(false);
+        }
+        if !self.poplist_busy {
+            // "Update required" too: anyone at a PoP's old address can say it.
+            let lost = matches!(self.mgr.state(now), AgentState::Isolated | AgentState::UpdateRequired);
+            if self.poplist_lost.due(now, lost) {
+                self.refresh_pop_list(true);
+            }
         }
         self.flush_mgr();
         if now >= self.last_links_next {
@@ -1639,13 +1648,15 @@ impl Agent {
         });
     }
 
-    fn refresh_pop_list(&mut self) {
+    /// `lost`: no PoP can be reached, so the PoPs are not asked.
+    fn refresh_pop_list(&mut self, lost: bool) {
         if self.trusted.is_empty() {
             return;
         }
         // Without any list yet, only the configured mirrors can give one.
         let (urls, serial) = match &self.pop_list {
             Some(l) if l.signed.is_none() => return,
+            Some(l) if lost => (poplist::lost_urls(&self.trusted, &self.cfg.poplist.mirrors), l.list.serial),
             Some(l) => (
                 poplist::refresh_urls(&l.list, &self.cfg.poplist.mirrors),
                 l.list.serial,

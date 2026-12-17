@@ -69,6 +69,7 @@ settings named in the table can point them at other servers.
 |---|---|---|
 | Our locations, UDP 7844 | While it runs | `Ping` with a random number, to each location in the list, to find the nearest. A Noise handshake with this agent's public key, its version and the link's role. Keepalives with the link's round trip, loss and MTU. Every 30 seconds, and when something changes, a status report: the agent's version, the OS and its version (`linux <kernel release>` or `windows <major.minor.build>`), and for each game whether its server answers, how long a TCP connect to it took, and the last failover; which mods with a port of their own run next to a game here (today only Simple Voice Chat, seen by its usual port being in use), and which extra ports have answered someone. Then the players' traffic, both ways. After the handshake, messages are authenticated per packet but not encrypted. |
 | `https://<location>/v1/poplist`, and `[poplist] mirrors` | 1 minute after start, then every 6 hours | A plain GET. The reply counts only if its signature checks out and it is newer. |
+| `https://dl.overlobby.com/poplist.signed` | Only while no location can be reached: after 30 seconds, then after 2 minutes, 4, 8, up to every 30 | The same GET. If our locations have moved, this is how the agent finds the new ones. |
 | `https://dl.overlobby.com` (`[update] url`) | The updater: every 6 hours, and when you press a button. An agent without an updater (Docker, `overlobby run`, the app without the service): 1 minute after start, then every 6 hours | GETs of the signed release file, and of the new version's file when it installs one. |
 | `https://api.overlobby.com/agent/v1/claims` (`[api] url`) | Only while pairing: `overlobby claim`, or the pairing screen | This agent's public key, a device name (`--name` or the one typed in the app, or else the computer's name), `linux` or `windows`, and the agent's version. Then it asks every few seconds whether the code was approved. |
 | `https://api.overlobby.com/agent/v1/bug-reports` | Only when you press "Report a bug" | See [below](#the-app-page-overlobby-open): your message and the screen it was sent from; the agent's state (links, locations, servers, and for each server how many players are on, each with a random id and their ping; and, where players get an address of their own on this computer, their IP addresses); the activity log; whether it is paired, without the code; the doctor's checks; `agent.toml` and the ports saved by the app (the first 64 KiB of each); the last 192 KiB of the log, and on a computer with boost routing the last 64 KiB of `boost.log`; and the agent's public key, version and OS. IP addresses in these stay in, players' too. The name of your user folder is taken out. Under 1 MiB in all: the oldest log lines make way. |
@@ -596,6 +597,9 @@ is built from `overlobby-proto`.
 6. **The PoP list.**
    - It is fetched from `[poplist] mirrors`, then from `https://<pop
      https_host>/v1/poplist`. Only a newer serial is accepted.
+   - While no PoP can be reached it is fetched from the mirrors and
+     `https://dl.overlobby.com/poplist.signed` instead (not with keys of your
+     own), so an old install survives all PoPs moving.
    - The body is the signed binary list (`GSPL`), either raw or as base64.
      `GSPL` is the format's fixed 4-byte magic (`overlobby_proto::poplist::MAGIC`),
      a wire constant that does not follow the product's name.
