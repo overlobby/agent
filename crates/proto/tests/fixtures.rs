@@ -780,6 +780,7 @@ fn signed_poplist() {
                 gate_keys: vec![PublicKey::from_bytes([0x55; 32]), PublicKey::from_bytes([0x66; 32])],
             }),
             unknown: vec![],
+            malformed: false,
         },
         ..list
     };

@@ -505,11 +505,12 @@ impl<'a> MeshMessage<'a> {
                 let agent = r.array::<32>()?;
                 let flags = r.u8()?;
                 let record = if flags & NACK_HAS_RECORD != 0 {
-                    // 73 bytes, or 56 from a sender of the first revision.
-                    let len = if r.remaining() >= LINK_RECORD_LEN {
-                        LINK_RECORD_LEN
-                    } else {
-                        LINK_RECORD_V1_LEN
+                    // 73 bytes, or exactly 56 from a sender of the first
+                    // revision. Anything between is neither.
+                    let len = match r.remaining() {
+                        n if n >= LINK_RECORD_LEN => LINK_RECORD_LEN,
+                        LINK_RECORD_V1_LEN => LINK_RECORD_V1_LEN,
+                        _ => return Err(DecodeError::Invalid("route nack record length")),
                     };
                     Some(LinkRecord::read(r.bytes(len)?)?)
                 } else {
@@ -997,6 +998,21 @@ mod tests {
             body: &nack[..nack.len() - 1]
         })
         .is_err());
+        // So is one of 57 to 72 bytes: neither revision's, and not to be read
+        // as the first.
+        let mut full = [9u8; 32].to_vec();
+        full.push(NACK_HAS_RECORD);
+        full.extend_from_slice(&body[33..33 + LINK_RECORD_LEN]);
+        for len in LINK_RECORD_V1_LEN + 1..LINK_RECORD_LEN {
+            assert!(
+                MeshMessage::decode(MeshFrame {
+                    msg_type: TYPE_ROUTE_NACK,
+                    body: &full[..33 + len]
+                })
+                .is_err(),
+                "{len}"
+            );
+        }
     }
 
     #[test]

@@ -329,9 +329,10 @@ fn appended_world_fields_are_ignored() {
 }
 
 #[test]
-fn malformed_worlds_are_refused() {
+fn malformed_extensions_leave_the_pops_and_no_worlds() {
     let mut rng = TestRng(13);
-    let base = sample(&mut rng, 4).to_body().unwrap();
+    let plain = sample(&mut rng, 4);
+    let base = plain.to_body().unwrap();
     let good = worlds_value(b"g", b"s", &[[1; 32]]);
     assert!(PopList::from_body(&with_ext(&base, &item(1, &good))).is_ok());
     let three = worlds_value(b"g", b"s", &[[1; 32], [2; 32], [3; 32]]);
@@ -357,10 +358,24 @@ fn malformed_worlds_are_refused() {
             item(1, &v)
         }),
     ];
+    let key = PopListSigningKey::generate(&mut rng).unwrap();
     for (what, ext) in cases {
-        assert!(PopList::from_body(&with_ext(&base, &ext)).is_err(), "{what}");
+        let body = with_ext(&base, &ext);
+        let list = PopList::from_body(&body).unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert_eq!(list.pops, plain.pops, "{what}");
+        assert_eq!(list.worlds(), None, "{what}");
+        assert!(list.extensions.malformed, "{what}");
+        assert!(list.extensions.unknown.is_empty(), "{what}");
+        // Correctly signed, it verifies all the same.
+        let mut signed = body.clone();
+        signed.extend_from_slice(&sign_body(&key, &body));
+        let verified = SignedPopList::from_bytes(&signed).unwrap().verify(&[key.verifying_key()]);
+        assert_eq!(verified.unwrap(), list, "{what}");
+        // It can't be written again: the bytes it had are lost.
+        assert!(list.to_body().is_err(), "{what}");
     }
-    // ext_len past the end of the body.
+    assert!(!PopList::from_body(&base).unwrap().extensions.malformed);
+    // ext_len past the end of the body: the PoPs can't be found either.
     let mut body = base.clone();
     body[EXT_AT] = 0xff;
     assert!(PopList::from_body(&body).is_err());
@@ -375,4 +390,14 @@ fn malformed_worlds_are_refused() {
         list.extensions.worlds = Some(w);
         assert!(list.to_body().is_err());
     }
+}
+
+/// A signature over `body` as [`PopList::sign`] makes it, for bodies that
+/// signer would not write.
+fn sign_body(key: &PopListSigningKey, body: &[u8]) -> [u8; 64] {
+    use base64::Engine;
+    use ed25519_dalek::Signer;
+    let seed = base64::engine::general_purpose::STANDARD.decode(key.to_base64().as_str()).unwrap();
+    let k = ed25519_dalek::SigningKey::from_bytes(&seed.try_into().unwrap());
+    k.sign(&[SIGNING_CONTEXT, body].concat()).to_bytes()
 }

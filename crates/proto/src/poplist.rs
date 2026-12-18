@@ -48,7 +48,10 @@
 //! | 1 | worlds ([`Worlds`]) | `gate_host` u8 len + UTF-8, `storage_host` u8 len + UTF-8 (each `host` or `host:port`, port 443 if none), `count` u8 (1 or 2), then `count` 32-byte X25519 public keys of the gate, the one to use first first |
 //!
 //! Bytes after the fields of a known item are ignored, so fields can be
-//! appended. A list without tag 1 has no shared worlds.
+//! appended. A list without tag 1 has no shared worlds. Extension bytes that
+//! can't be read (malformed, a tag repeated, a tag-1 item this reader
+//! refuses) don't make a correctly signed list bad: it gives its PoPs, with no
+//! shared worlds, and says so ([`Extensions::malformed`]).
 //!
 //! [`PopList::sign`] is what the offline signing tool calls;
 //! [`SignedPopList::verify`] is what agents and PoPs call.
@@ -185,6 +188,11 @@ pub struct Extensions {
     pub worlds: Option<Worlds>,
     /// Items with tags this version does not know, in tag order.
     pub unknown: Vec<ExtItem>,
+    /// The signed extension bytes could not be read: malformed, a tag
+    /// repeated, or a tag-1 item this reader refuses. The list still
+    /// verifies and gives its PoPs, with no shared worlds and no items.
+    /// Such a list can't be written again ([`PopList::to_body`] refuses it).
+    pub malformed: bool,
 }
 
 impl Extensions {
@@ -194,6 +202,9 @@ impl Extensions {
     }
 
     fn encode(&self) -> Result<Vec<u8>, EncodeError> {
+        if self.malformed {
+            return Err(EncodeError::Invalid("extension bytes malformed"));
+        }
         let mut items: Vec<(u8, Vec<u8>)> = Vec::with_capacity(1 + self.unknown.len());
         if let Some(w) = &self.worlds {
             items.push((EXT_WORLDS, w.encode()?));
@@ -222,7 +233,18 @@ impl Extensions {
         Ok(out)
     }
 
-    fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
+    /// Reads the extension bytes. What can't be read leaves the list
+    /// without extensions, marked [`Extensions::malformed`]: the PoPs
+    /// themselves are still good.
+    fn decode(bytes: &[u8]) -> Self {
+        Self::decode_strict(bytes).unwrap_or(Self {
+            worlds: None,
+            unknown: Vec::new(),
+            malformed: true,
+        })
+    }
+
+    fn decode_strict(bytes: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(bytes);
         let mut seen = [false; 256];
         let mut ext = Self::default();
@@ -434,7 +456,7 @@ impl PopList {
         let serial = r.u64()?;
         let issued_at = r.u64()?;
         let ext_len = r.u16()? as usize;
-        let extensions = Extensions::decode(r.bytes(ext_len)?)?;
+        let extensions = Extensions::decode(r.bytes(ext_len)?);
         let count = r.u16()? as usize;
         let mut pops = Vec::with_capacity(count.min(1024));
         for _ in 0..count {
