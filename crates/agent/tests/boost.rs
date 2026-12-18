@@ -176,7 +176,7 @@ fn start_boost(dir: &Path) -> Boost {
         pool_addrs: vec![PoolAddress { pool_id: 1, addr: pool(id) }],
         site: String::new(),
     });
-    let list = PopList { serial: 1, issued_at: 1, pops: pops.to_vec() };
+    let list = PopList { serial: 1, issued_at: 1, pops: pops.to_vec(), ..PopList::default() };
     std::fs::write(dir.join("pops"), list.sign(&sk).unwrap().to_bytes()).unwrap();
     std::fs::write(dir.join("key"), sk.verifying_key().to_base64()).unwrap();
     std::fs::write(dir.join("agent.toml"), "log_level = \"debug\"\n").unwrap();

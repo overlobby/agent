@@ -27,7 +27,7 @@ otherwise.
 | Messages between PoPs, `LinkRecord` | `src/control/mesh.rs` |
 | Handshake, its prologues and TLVs | `src/handshake.rs` |
 | Keys and fingerprints | `src/keys.rs` |
-| Signed PoP list | `src/poplist.rs` |
+| Signed PoP list and its extension items (where shared worlds are) | `src/poplist.rs` |
 | Encrypted stream for a game's web page | `src/stream.rs` |
 | Signed release file | `src/release.rs` |
 | Sealed pairing code | `src/sealed.rs` |
@@ -148,6 +148,7 @@ assert!(rx.check_and_mark(env.header.seq).is_err()); // duplicate
 - `tests/fixtures/` holds golden bytes. If a change alters the wire format, they
   fail. Regenerate them only after a deliberate, versioned change:
   `OVERLOBBY_UPDATE_FIXTURES=1 cargo test -p overlobby-proto --test fixtures`.
-- `control_status_report_v1` is frozen: an older agent's report, only decoded and
-  never regenerated.
+- `control_status_report_v1`, `mesh_link_update_v1` and `mesh_route_nack_v1` are
+  frozen: an older agent's report and an older PoP's 56-byte link records, only
+  decoded and never regenerated.
 - `envelope_mac_vectors.txt` is shared with the XDP program's tests.

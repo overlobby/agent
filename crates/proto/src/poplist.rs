@@ -18,7 +18,7 @@
 //! | format | u8 | [`FORMAT`] (1) |
 //! | serial | u64 | Only increases |
 //! | issued_at | u64 | Unix seconds, for display |
-//! | ext_len | u16 | Length of list-level extension bytes, then those bytes (ignored today) |
+//! | ext_len | u16 | Length of the list-level extension bytes, then those bytes (below) |
 //! | pop_count | u16 | |
 //! | pops | … | `pop_count` records, each `rec_len` u16 then the record |
 //!
@@ -37,6 +37,18 @@
 //! | v6 addrs | u8 count + 16 each | Agent-facing IPv6 addresses (unused in v1) |
 //! | pool addrs | u8 count + 8 each | `pool_id` u32, IPv4 address u32 |
 //! | site | u8 len + UTF-8 | Left out when empty; absent reads as empty |
+//!
+//! The extension bytes are items of `tag` u8, `length` u16, then `length`
+//! bytes of value. Each tag appears at most once. A reader skips tags it does
+//! not know; this one keeps them ([`Extensions::unknown`]) and writes them
+//! back. Items are written in increasing tag order.
+//!
+//! | Tag | Name | Value |
+//! |---|---|---|
+//! | 1 | worlds ([`Worlds`]) | `gate_host` u8 len + UTF-8, `storage_host` u8 len + UTF-8 (each `host` or `host:port`, port 443 if none), `count` u8 (1 or 2), then `count` 32-byte X25519 public keys of the gate, the one to use first first |
+//!
+//! Bytes after the fields of a known item are ignored, so fields can be
+//! appended. A list without tag 1 has no shared worlds.
 //!
 //! [`PopList::sign`] is what the offline signing tool calls;
 //! [`SignedPopList::verify`] is what agents and PoPs call.
@@ -62,6 +74,10 @@ pub const FORMAT: u8 = 1;
 pub const SIGNING_CONTEXT: &[u8] = b"overlobby-poplist-v1\n";
 /// Length of an Ed25519 signature.
 pub const SIGNATURE_LEN: usize = 64;
+/// Extension tag of [`Worlds`].
+pub const EXT_WORLDS: u8 = 1;
+/// Most gate keys in [`Worlds::gate_keys`].
+pub const MAX_GATE_KEYS: usize = 2;
 
 /// Lifecycle state of a PoP in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -141,8 +157,149 @@ impl PopEntry {
     }
 }
 
-/// The PoP list content.
+/// Where the gate and the storage of shared worlds are (extension tag 1).
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Worlds {
+    /// The gate: `host` or `host:port` (port 443 if none). Not empty.
+    pub gate_host: String,
+    /// The storage: `host` or `host:port` (port 443 if none). Not empty.
+    pub storage_host: String,
+    /// The gate's X25519 public keys, 1 to [`MAX_GATE_KEYS`], the one to
+    /// use first first.
+    pub gate_keys: Vec<PublicKey>,
+}
+
+/// An extension item this version does not know, kept as it was.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExtItem {
+    /// The tag; never one this version knows.
+    pub tag: u8,
+    /// The value bytes (at most 65535).
+    pub value: Vec<u8>,
+}
+
+/// The list-level extension items.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Extensions {
+    /// Tag 1: shared worlds. `None`: the list has no shared worlds.
+    pub worlds: Option<Worlds>,
+    /// Items with tags this version does not know, in tag order.
+    pub unknown: Vec<ExtItem>,
+}
+
+impl Extensions {
+    /// Whether there are no items.
+    pub fn is_empty(&self) -> bool {
+        self.worlds.is_none() && self.unknown.is_empty()
+    }
+
+    fn encode(&self) -> Result<Vec<u8>, EncodeError> {
+        let mut items: Vec<(u8, Vec<u8>)> = Vec::with_capacity(1 + self.unknown.len());
+        if let Some(w) = &self.worlds {
+            items.push((EXT_WORLDS, w.encode()?));
+        }
+        let mut seen = [false; 256];
+        seen[usize::from(EXT_WORLDS)] = true;
+        for item in &self.unknown {
+            let slot = seen
+                .get_mut(usize::from(item.tag))
+                .ok_or(EncodeError::Invalid("extension tag"))?;
+            if *slot {
+                return Err(EncodeError::Invalid("extension tag known or repeated"));
+            }
+            *slot = true;
+            items.push((item.tag, item.value.clone()));
+        }
+        items.sort_by_key(|(tag, _)| *tag);
+        let mut out = Vec::new();
+        for (tag, value) in items {
+            let len = u16::try_from(value.len()).map_err(|_| EncodeError::TooLong)?;
+            out.push(tag);
+            out.extend_from_slice(&len.to_be_bytes());
+            out.extend_from_slice(&value);
+        }
+        u16::try_from(out.len()).map_err(|_| EncodeError::TooLong)?;
+        Ok(out)
+    }
+
+    fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
+        let mut r = Reader::new(bytes);
+        let mut seen = [false; 256];
+        let mut ext = Self::default();
+        while r.remaining() > 0 {
+            let tag = r.u8()?;
+            let len = r.u16()? as usize;
+            let value = r.bytes(len)?;
+            let slot = seen
+                .get_mut(usize::from(tag))
+                .ok_or(DecodeError::Invalid("extension tag"))?;
+            if *slot {
+                return Err(DecodeError::Invalid("repeated extension tag"));
+            }
+            *slot = true;
+            match tag {
+                EXT_WORLDS => ext.worlds = Some(Worlds::decode(value)?),
+                _ => ext.unknown.push(ExtItem {
+                    tag,
+                    value: value.to_vec(),
+                }),
+            }
+        }
+        // Written in tag order; keep them so, whatever order they came in.
+        ext.unknown.sort_by_key(|i| i.tag);
+        Ok(ext)
+    }
+}
+
+impl Worlds {
+    /// Checks what the format requires: both hosts not empty, 1 to
+    /// [`MAX_GATE_KEYS`] gate keys.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.gate_host.is_empty() || self.storage_host.is_empty() {
+            return Err("worlds host empty");
+        }
+        if self.gate_keys.is_empty() || self.gate_keys.len() > MAX_GATE_KEYS {
+            return Err("worlds gate key count");
+        }
+        Ok(())
+    }
+
+    fn encode(&self) -> Result<Vec<u8>, EncodeError> {
+        self.validate().map_err(EncodeError::Invalid)?;
+        let mut out = Vec::with_capacity(3 + self.gate_host.len() + self.storage_host.len() + 64);
+        put_str(&mut out, &self.gate_host)?;
+        put_str(&mut out, &self.storage_host)?;
+        out.push(count_u8(self.gate_keys.len())?);
+        for k in &self.gate_keys {
+            out.extend_from_slice(k.as_bytes());
+        }
+        Ok(out)
+    }
+
+    fn decode(value: &[u8]) -> Result<Self, DecodeError> {
+        let mut r = Reader::new(value);
+        let gate_host = get_str(&mut r)?;
+        let storage_host = get_str(&mut r)?;
+        let count = r.u8()? as usize;
+        if count == 0 || count > MAX_GATE_KEYS {
+            return Err(DecodeError::Invalid("worlds gate key count"));
+        }
+        let mut gate_keys = Vec::with_capacity(count);
+        for _ in 0..count {
+            gate_keys.push(PublicKey::from_bytes(r.array()?));
+        }
+        let w = Self {
+            gate_host,
+            storage_host,
+            gate_keys,
+        };
+        w.validate().map_err(DecodeError::Invalid)?;
+        Ok(w)
+    }
+}
+
+/// The PoP list content.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PopList {
     /// Serial number; a list is accepted only if it is greater than the
     /// cached one.
@@ -151,6 +308,8 @@ pub struct PopList {
     pub issued_at: u64,
     /// The PoPs.
     pub pops: Vec<PopEntry>,
+    /// List-level extension items.
+    pub extensions: Extensions,
 }
 
 /// Why a PoP list was rejected.
@@ -221,7 +380,10 @@ impl PopList {
         out.push(FORMAT);
         out.extend_from_slice(&self.serial.to_be_bytes());
         out.extend_from_slice(&self.issued_at.to_be_bytes());
-        out.extend_from_slice(&0u16.to_be_bytes());
+        let ext = self.extensions.encode()?;
+        let ext_len = u16::try_from(ext.len()).map_err(|_| EncodeError::TooLong)?;
+        out.extend_from_slice(&ext_len.to_be_bytes());
+        out.extend_from_slice(&ext);
         let count = u16::try_from(self.pops.len()).map_err(|_| EncodeError::TooLong)?;
         out.extend_from_slice(&count.to_be_bytes());
         for p in &self.pops {
@@ -271,8 +433,8 @@ impl PopList {
         }
         let serial = r.u64()?;
         let issued_at = r.u64()?;
-        let ext = r.u16()? as usize;
-        r.bytes(ext)?;
+        let ext_len = r.u16()? as usize;
+        let extensions = Extensions::decode(r.bytes(ext_len)?)?;
         let count = r.u16()? as usize;
         let mut pops = Vec::with_capacity(count.min(1024));
         for _ in 0..count {
@@ -325,6 +487,7 @@ impl PopList {
             serial,
             issued_at,
             pops,
+            extensions,
         };
         list.validate()?;
         Ok(list)
@@ -357,6 +520,12 @@ impl PopList {
             body,
             signature: sig.to_bytes(),
         })
+    }
+
+    /// Where the gate and storage of shared worlds are; `None` when the
+    /// list has none.
+    pub fn worlds(&self) -> Option<&Worlds> {
+        self.extensions.worlds.as_ref()
     }
 
     /// The entry for a PoP id.

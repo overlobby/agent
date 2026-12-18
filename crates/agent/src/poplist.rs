@@ -186,6 +186,7 @@ fn parse_unsigned(bytes: &[u8], source: &str) -> anyhow::Result<Loaded> {
             serial: f.serial,
             issued_at: 0,
             pops,
+            extensions: Default::default(),
         },
         signed: None,
         ports,
@@ -368,6 +369,7 @@ pub(crate) mod tests {
                     site: String::new(),
                 },
             ],
+            extensions: Default::default(),
         }
     }
 

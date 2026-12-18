@@ -366,7 +366,7 @@ mod tests {
             pool_addrs,
             site: String::new(),
         };
-        Net { list: Some(PopList { serial: 1, issued_at: 0, pops: vec![pop] }), ..Net::default() }
+        Net { list: Some(PopList { serial: 1, issued_at: 0, pops: vec![pop], ..PopList::default() }), ..Net::default() }
     }
 
     #[test]

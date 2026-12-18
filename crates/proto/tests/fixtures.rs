@@ -464,6 +464,64 @@ fn control_status_report_from_older_agent() {
     assert_eq!(s.tunnels.to_vec()[0].local_rtt_us(), None);
 }
 
+/// Mesh messages from a daemon whose link records are 56 bytes (before
+/// the world fields): they read as hosting no world. These fixtures are
+/// frozen (never regenerated).
+#[test]
+fn mesh_records_from_older_daemon() {
+    use overlobby_proto::control::mesh::*;
+    use overlobby_proto::session::LinkRole;
+    let read = |name: &str| {
+        let text = std::fs::read_to_string(dir().join(format!("{name}.hex"))).unwrap();
+        let body: String = text
+            .lines()
+            .filter(|l| !l.trim_start().starts_with('#'))
+            .collect();
+        unhex(&body)
+    };
+    let first = LinkRecord {
+        agent: [0xa1; 32],
+        pop: 2,
+        role: LinkRole::Active,
+        usable: true,
+        withdrawn: false,
+        epoch: 1_765_000_000_123,
+        mtu: 1400,
+        version: 41,
+        agent_rtt_ms: 18,
+        world: 0,
+        term: 0,
+        world_open: false,
+    };
+    let update = read("mesh_link_update_v1");
+    mac::verify(&KEY, &update).unwrap();
+    let ControlMessage::Mesh(f) = control::decode_packet(&update).unwrap().message else {
+        panic!()
+    };
+    let Some(MeshMessage::LinkUpdate { update_seq: 5, records }) = MeshMessage::decode(f).unwrap()
+    else {
+        panic!()
+    };
+    let records: Vec<_> = records.iter().collect();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0], first);
+    assert_eq!((records[1].world, records[1].term, records[1].world_open), (0, 0, false));
+    assert!(records[1].withdrawn);
+
+    let nack = read("mesh_route_nack_v1");
+    mac::verify(&KEY, &nack).unwrap();
+    let ControlMessage::Mesh(f) = control::decode_packet(&nack).unwrap().message else {
+        panic!()
+    };
+    assert_eq!(
+        MeshMessage::decode(f).unwrap(),
+        Some(MeshMessage::RouteNack {
+            agent: [0xa1; 32],
+            record: Some(first)
+        })
+    );
+}
+
 /// Mesh control messages (types 0x20-0x2a) as they go on a mesh
 /// control session.
 #[test]
@@ -482,6 +540,9 @@ fn mesh_messages() {
             mtu: 1400,
             version: 41,
             agent_rtt_ms: 18,
+            world: 0x0000_0000_0001_e240,
+            term: 3,
+            world_open: true,
         },
         LinkRecord {
             agent: [0xb2; 32],
@@ -493,6 +554,9 @@ fn mesh_messages() {
             mtu: 1444,
             version: 42,
             agent_rtt_ms: 0,
+            world: 0,
+            term: 0,
+            world_open: false,
         },
     ];
     let relay_samples = [overlobby_proto::control::PlayerSample {
@@ -515,7 +579,7 @@ fn mesh_messages() {
     let cases: Vec<(&str, &str, MeshMessage<'_>)> = vec![
         (
             "mesh_link_update",
-            "LinkUpdate seq 5, two records (active usable; standby withdrawn)",
+            "LinkUpdate seq 5, two records (active usable, world 123456 term 3 open; standby withdrawn)",
             MeshMessage::LinkUpdate {
                 update_seq: 5,
                 records: List::Slice(&records),
@@ -533,7 +597,7 @@ fn mesh_messages() {
         ),
         (
             "mesh_snapshot",
-            "Snapshot id 3, part 0 of 1, one record",
+            "Snapshot id 3, part 0 of 1, one record (world 123456 term 3 open)",
             MeshMessage::Snapshot {
                 snapshot_id: 3,
                 part: 0,
@@ -560,7 +624,7 @@ fn mesh_messages() {
         ),
         (
             "mesh_route_nack",
-            "RouteNack for agent a1.., with the replier's record",
+            "RouteNack for agent a1.., with the replier's record (world 123456 term 3 open)",
             MeshMessage::RouteNack {
                 agent: [0xa1; 32],
                 record: Some(records[0]),
@@ -696,11 +760,33 @@ fn signed_poplist() {
             }],
             site: String::new(),
         }],
+        extensions: Extensions::default(),
     };
     let signed = list.sign(&key).unwrap();
     check_hex(
         "poplist_signed",
         "Signed PoP list serial 3, one PoP; Ed25519 seed 33*32",
+        &signed.to_bytes(),
+    );
+    assert_eq!(signed.verify(&[key.verifying_key()]).unwrap(), list);
+
+    // The same list with shared worlds (extension tag 1).
+    let list = PopList {
+        serial: 4,
+        extensions: Extensions {
+            worlds: Some(Worlds {
+                gate_host: "worlds.example.net".into(),
+                storage_host: "files.example.net".into(),
+                gate_keys: vec![PublicKey::from_bytes([0x55; 32]), PublicKey::from_bytes([0x66; 32])],
+            }),
+            unknown: vec![],
+        },
+        ..list
+    };
+    let signed = list.sign(&key).unwrap();
+    check_hex(
+        "poplist_signed_worlds",
+        "Signed PoP list serial 4, one PoP, worlds: gate worlds.example.net, storage files.example.net, gate keys 55*32 then 66*32; Ed25519 seed 33*32",
         &signed.to_bytes(),
     );
     assert_eq!(signed.verify(&[key.verifying_key()]).unwrap(), list);
