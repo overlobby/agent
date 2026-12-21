@@ -125,6 +125,8 @@ pub enum DownReason {
     HandshakeTimeout,
     /// The PoP closed the session.
     ClosedByPop(control::CloseReason),
+    /// The PoP refused to renew the session of a link that was up.
+    Refused,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1076,6 +1078,9 @@ impl Link {
                     tracing::warn!(pop = self.target.id, "PoP chose envelope version {}", w.version);
                     self.events.push(Event::UpdateRequired(VersionSet::single(w.version)));
                     self.enter_backoff(now, ctx, true);
+                    if rekey {
+                        self.events.push(Event::Down(DownReason::Refused));
+                    }
                     return;
                 }
                 let new = Session::new(w.session.id, *w.session.key.as_bytes(), now);
@@ -1115,6 +1120,16 @@ impl Link {
                     self.events.push(Event::Up);
                 }
             }
+            Outcome::Refused(Refusal::Draining) if rekey => {
+                // It refuses every handshake while it drains, but the
+                // working session goes on: try the rekey again later.
+                tracing::debug!(pop = self.target.id, "rekey refused: the PoP is draining");
+                self.rekey_hold_until = now + REKEY_RETRY_MS;
+                if !self.draining {
+                    self.draining = true;
+                    self.events.push(Event::Draining(true));
+                }
+            }
             Outcome::Refused(r) => {
                 tracing::warn!(pop = self.target.id, "PoP refused the agent: {r:?}");
                 self.refused = Some(r);
@@ -1136,6 +1151,9 @@ impl Link {
                         }
                         self.enter_backoff(now, ctx, true);
                     }
+                }
+                if rekey {
+                    self.events.push(Event::Down(DownReason::Refused));
                 }
             }
         }
@@ -1232,8 +1250,8 @@ impl Link {
                         self.events.push(Event::Draining(true));
                     }
                     self.enter_backoff(now, ctx, false);
-                    self.events.push(Event::Down(DownReason::ClosedByPop(reason)));
                 }
+                self.events.push(Event::Down(DownReason::ClosedByPop(reason)));
             }
             _ => {
                 *self.counters.drops.entry(Drop::Unexpected).or_default() += 1;
@@ -1965,6 +1983,74 @@ pub(crate) mod tests {
         assert_eq!(link.state(), State::Up);
         // A packet under the old session is still accepted during the grace.
         assert_eq!(link.on_datagram(now, &mut h.ctx(), &old_pkt), Rx::Data(&b"\x45a"[..]));
+    }
+
+    #[test]
+    fn a_rekey_refused_by_a_draining_pop_keeps_the_session() {
+        let mut h = Harness::new();
+        let mut pop = MiniPop::new(1, &mut h.rng);
+        pop.timing.active_dead_after_ms = 10_000_000;
+        pop.timing.standby_dead_after_ms = 10_000_000;
+        let mut link = up_link(&mut h, &mut pop);
+        let first = link.session_id();
+        link.take_events();
+        pop.refuse = Some(Refusal::Draining);
+        pop.draining = true;
+        h.now += REKEY_INTERVAL_MS;
+        let asked = link.counters.handshakes;
+        for tries in 1..=3 {
+            let now = h.now;
+            link.poll(now, &mut h.ctx());
+            pump(&mut h, &mut link, &mut pop, true);
+            link.poll(now + REKEY_RETRY_MS - 1, &mut h.ctx());
+            pump(&mut h, &mut link, &mut pop, true);
+            assert_eq!(link.counters.handshakes, asked + tries);
+            assert_eq!((link.state(), link.session_id(), link.refusal(), link.draining()), (State::Up, first, None, true));
+            h.now += REKEY_RETRY_MS;
+        }
+        let events = link.take_events();
+        assert_eq!(events.iter().filter(|e| **e == Event::Draining(true)).count(), 1);
+        assert!(!events.iter().any(|e| matches!(e, Event::Down(_))));
+        let now = h.now;
+        assert_eq!(link.on_datagram(now, &mut h.ctx(), &pop.data(b"\x45a")), Rx::Data(&b"\x45a"[..]));
+
+        pop.refuse = None;
+        pop.draining = false;
+        link.poll(now, &mut h.ctx());
+        pump(&mut h, &mut link, &mut pop, true);
+        assert_ne!(link.session_id(), first);
+        assert_eq!((link.state(), link.draining()), (State::Up, false));
+    }
+
+    #[test]
+    fn a_link_that_was_up_and_is_refused_goes_down_once() {
+        for close in [false, true] {
+            let mut h = Harness::new();
+            let mut pop = MiniPop::new(1, &mut h.rng);
+            pop.timing.active_dead_after_ms = 10_000_000;
+            pop.timing.standby_dead_after_ms = 10_000_000;
+            let mut link = up_link(&mut h, &mut pop);
+            link.take_events();
+            pop.refuse = Some(Refusal::Suspended);
+            if close {
+                let pkt = pop.auth(&ControlMessage::Close(control::CloseReason::Suspended));
+                link.on_datagram(h.now, &mut h.ctx(), &pkt);
+            } else {
+                h.now += REKEY_INTERVAL_MS;
+                let now = h.now;
+                link.poll(now, &mut h.ctx());
+                pump(&mut h, &mut link, &mut pop, true);
+            }
+            assert_eq!((link.state(), link.session_id()), (State::Refused, None));
+            // Asking again is not another loss.
+            h.now = link.next_wakeup(h.now);
+            let now = h.now;
+            link.poll(now, &mut h.ctx());
+            pump(&mut h, &mut link, &mut pop, true);
+            let events = link.take_events();
+            assert_eq!(events.iter().filter(|e| matches!(e, Event::Down(_))).count(), 1);
+            assert_eq!(events.iter().filter(|e| **e == Event::Refused(Refusal::Suspended)).count(), 2);
+        }
     }
 
     /// The PoP installs each new session with the default MTU.
