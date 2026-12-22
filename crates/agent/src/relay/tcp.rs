@@ -406,6 +406,43 @@ mod tests {
         }
     }
 
+    /// A lost packet is repeated once a later one is reported to have arrived,
+    /// also in an acknowledgement that carries data. If this fails, we are not
+    /// built with the smoltcp in crates/smoltcp.
+    #[test]
+    fn a_lost_packet_is_soon_repeated() {
+        let mut st = Stack::new(1, 1400, 0);
+        let key = (sa("203.0.113.5:40000"), sa("198.51.100.1:30001"));
+        // With the option that allows selective acknowledgements (padded).
+        let syn = extend_tcp(&build_tcp(key.0, key.1, 1000, 0, TCP_SYN, None), &[4, 2, 1, 1], &[]);
+        let h = st.open(key, 65_536, &syn).unwrap();
+        st.push(syn);
+        st.socket(h).pause_synack(false);
+        st.poll(0);
+        let iss = u32::from_be_bytes(st.take_tx()[0][24..28].try_into().unwrap()).wrapping_add(1);
+        st.push(build_ack(key.0, key.1, 1001, iss, 60_000));
+        st.poll(50);
+        for at in [50, 60] {
+            assert_eq!(st.socket(h).send_slice(&[7; 100]), Ok(100));
+            st.poll(at);
+        }
+        let sent = st.take_tx();
+        assert_eq!(sent.len(), 2);
+        // The second arrived, the first did not.
+        let mut sack = vec![1, 1, 5, 10];
+        sack.extend(iss.wrapping_add(100).to_be_bytes());
+        sack.extend(iss.wrapping_add(200).to_be_bytes());
+        st.push(extend_tcp(&build_ack(key.0, key.1, 1001, iss, 60_000), &sack, b"move"));
+        st.poll(110);
+        let wait = st.delay_ms(110).unwrap();
+        assert!(wait <= 20, "{wait} ms");
+        st.take_tx();
+        st.poll(110 + wait);
+        st.poll(130);
+        let again = st.take_tx();
+        assert!(again.iter().any(|p| p[24..28] == sent[0][24..28] && p.ends_with(&[7; 100])));
+    }
+
     #[test]
     fn filters() {
         assert!(acceptable(sa("203.0.113.5:1"), sa("198.51.100.1:2")));

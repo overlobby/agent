@@ -213,6 +213,8 @@ offline server looks like a refused connection. smoltcp does both. Its gotchas:
   acknowledgement in it, which can hang a busy connection for good.
   `Stack::rescue_ack` passes those on. Its unit test fails once smoltcp has fixed
   this; the workaround can then go.
+- The release recovers badly from packet loss, so we build with a changed copy:
+  `crates/smoltcp`.
 - Keepalive is 20 s because a PoP forgets a flow after 60 s without a packet from
   the player.
 - It cannot resize a live buffer. How ours grow anyway: `relay/buffers.rs`. The

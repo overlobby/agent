@@ -1,0 +1,3 @@
+# Its own tests run on their own: README.md.
+/Cargo.lock
+/target

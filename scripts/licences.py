@@ -39,7 +39,7 @@ def crates():
             seen.add(i)
             todo += [d["pkg"] for d in nodes[i]["deps"] if any(k["kind"] is None for k in d["dep_kinds"])]
             p = packages[i]
-            if p["source"]:
+            if i not in meta["workspace_members"]:
                 found[f"{p['name']} {p['version']}"] = (p["license"], ", ".join(p["authors"]), texts(pathlib.Path(p["manifest_path"]).parent))
     return found
 
