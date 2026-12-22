@@ -30,6 +30,10 @@
 //! - *unverified*: Forge/FML clients append a marker after a NUL byte in the
 //!   address (for example `\0FML\0`, `\0FML2\0`, `\0FML3\0`). Community
 //!   knowledge; not in the protocol docs.
+//! - *read in the game's own code* (26.4): properties may follow the host after
+//!   a `?`, as in a URL. When an SRV record led to another host or port, `_o`
+//!   says what the player typed (`target.example?_o=typed.example%3A25565`), and
+//!   for `id@host` the `id` comes as `_id`. The server cuts at the first `?`.
 //! - *unverified*: some clients send the address with a trailing dot (an
 //!   absolute DNS name, for example an SRV target).
 //! - *our choice*: rejecting bytes left over inside the frame after the last
@@ -83,11 +87,11 @@ pub struct Handshake<'a> {
 }
 
 impl<'a> Handshake<'a> {
-    /// The address with everything from the first NUL removed and one
-    /// trailing dot stripped. Case is preserved; compare
+    /// The address up to the first NUL or `?`, with one trailing dot
+    /// stripped. Case is preserved; compare
     /// [`Handshake::normalized_hostname`].
     pub fn hostname(&self) -> &'a str {
-        let host = match self.address.split_once('\0') {
+        let host = match self.address.split_once(['\0', '?']) {
             Some((host, _)) => host,
             None => self.address,
         };
@@ -492,6 +496,24 @@ mod tests {
         // Only one trailing dot is stripped.
         let frame = encode_handshake(340, "mc..", 25565, Intent::Login);
         assert_eq!(parse_ok(&frame).hostname(), "mc.");
+    }
+
+    #[test]
+    fn strips_properties() {
+        for (address, host) in [
+            ("target.example?_o=typed.example%3A25565", "target.example"),
+            ("target.example.?_o=typed.example%3A25565&_id=me", "target.example"),
+            ("mc.example.com?_id=a?b", "mc.example.com"),
+            ("mc.example.com?_id=me\0FML3\0", "mc.example.com"),
+            ("mc.example.com\0FML3\0?_id=me", "mc.example.com"),
+            ("mc.example.com?", "mc.example.com"),
+            ("?_id=me", ""),
+        ] {
+            let frame = encode_handshake(778, address, 25565, Intent::Login);
+            assert_eq!(parse_ok(&frame).hostname(), host, "{address:?}");
+        }
+        let frame = encode_handshake(778, "203.0.113.5?_id=me", 25565, Intent::Status);
+        assert!(parse_ok(&frame).hostname_is_ip_literal());
     }
 
     #[test]
