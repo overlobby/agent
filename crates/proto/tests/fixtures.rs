@@ -464,64 +464,6 @@ fn control_status_report_from_older_agent() {
     assert_eq!(s.tunnels.to_vec()[0].local_rtt_us(), None);
 }
 
-/// Mesh messages from a daemon whose link records are 56 bytes (before
-/// the world fields): they read as hosting no world. These fixtures are
-/// frozen (never regenerated).
-#[test]
-fn mesh_records_from_older_daemon() {
-    use overlobby_proto::control::mesh::*;
-    use overlobby_proto::session::LinkRole;
-    let read = |name: &str| {
-        let text = std::fs::read_to_string(dir().join(format!("{name}.hex"))).unwrap();
-        let body: String = text
-            .lines()
-            .filter(|l| !l.trim_start().starts_with('#'))
-            .collect();
-        unhex(&body)
-    };
-    let first = LinkRecord {
-        agent: [0xa1; 32],
-        pop: 2,
-        role: LinkRole::Active,
-        usable: true,
-        withdrawn: false,
-        epoch: 1_765_000_000_123,
-        mtu: 1400,
-        version: 41,
-        agent_rtt_ms: 18,
-        world: 0,
-        term: 0,
-        world_open: false,
-    };
-    let update = read("mesh_link_update_v1");
-    mac::verify(&KEY, &update).unwrap();
-    let ControlMessage::Mesh(f) = control::decode_packet(&update).unwrap().message else {
-        panic!()
-    };
-    let Some(MeshMessage::LinkUpdate { update_seq: 5, records }) = MeshMessage::decode(f).unwrap()
-    else {
-        panic!()
-    };
-    let records: Vec<_> = records.iter().collect();
-    assert_eq!(records.len(), 2);
-    assert_eq!(records[0], first);
-    assert_eq!((records[1].world, records[1].term, records[1].world_open), (0, 0, false));
-    assert!(records[1].withdrawn);
-
-    let nack = read("mesh_route_nack_v1");
-    mac::verify(&KEY, &nack).unwrap();
-    let ControlMessage::Mesh(f) = control::decode_packet(&nack).unwrap().message else {
-        panic!()
-    };
-    assert_eq!(
-        MeshMessage::decode(f).unwrap(),
-        Some(MeshMessage::RouteNack {
-            agent: [0xa1; 32],
-            record: Some(first)
-        })
-    );
-}
-
 /// Mesh control messages (types 0x20-0x2a) as they go on a mesh
 /// control session.
 #[test]

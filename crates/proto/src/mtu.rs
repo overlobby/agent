@@ -58,46 +58,6 @@ pub const fn mss_for_inner_mtu_v4(inner_mtu: u16) -> u16 {
     inner_mtu.saturating_sub((IPV4_HEADER_LEN + TCP_HEADER_LEN) as u16)
 }
 
-/// Result of an MSS clamp attempt.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MssClamp {
-    /// Not a TCP segment with SYN set (includes non-first fragments).
-    NotSyn,
-    /// A SYN without an MSS option; nothing to clamp (the default MSS of
-    /// 536 already fits).
-    NoMssOption,
-    /// The MSS was already at or below the limit.
-    Unchanged(u16),
-    /// The MSS was lowered and the checksum updated.
-    Clamped {
-        /// Previous value.
-        from: u16,
-        /// New value.
-        to: u16,
-    },
-}
-
-/// The packet could not be parsed far enough to decide.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MssError {
-    /// Shorter than its headers claim.
-    Truncated,
-    /// Header fields are inconsistent (bad IHL, data offset, option length).
-    Malformed,
-}
-
-impl core::fmt::Display for MssError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str(match self {
-            Self::Truncated => "packet truncated",
-            Self::Malformed => "malformed header",
-        })
-    }
-}
-
-#[cfg(feature = "std")]
-impl std::error::Error for MssError {}
-
 #[inline(always)]
 fn be16(b: &[u8], off: usize) -> Option<u16> {
     let hi = *b.get(off)?;
@@ -118,18 +78,19 @@ const fn csum_replace(csum: u16, old: u16, new: u16) -> u16 {
 /// Clamps the MSS option of a TCP segment (TCP header first) to `max_mss`,
 /// fixing the checksum incrementally. Works for inner IPv4 and IPv6 alike
 /// because the pseudo-header does not change. Bounded: at most 40 option
-/// bytes are examined.
-pub fn clamp_tcp_mss(tcp: &mut [u8], max_mss: u16) -> Result<MssClamp, MssError> {
-    let flags = *tcp.get(13).ok_or(MssError::Truncated)?;
+/// bytes are examined. `None` when the segment is left alone: no SYN, no MSS
+/// option, a low enough MSS, or malformed.
+pub fn clamp_tcp_mss(tcp: &mut [u8], max_mss: u16) -> Option<()> {
+    let flags = *tcp.get(13)?;
     if flags & 0x02 == 0 {
-        return Ok(MssClamp::NotSyn);
+        return None;
     }
-    let doff = (*tcp.get(12).ok_or(MssError::Truncated)? >> 4) as usize * 4;
+    let doff = (*tcp.get(12)? >> 4) as usize * 4;
     if doff < TCP_HEADER_LEN {
-        return Err(MssError::Malformed);
+        return None;
     }
     if tcp.len() < doff {
-        return Err(MssError::Truncated);
+        return None;
     }
     let mut i = TCP_HEADER_LEN;
     // At most 40 option bytes, each step advances at least one byte.
@@ -137,7 +98,7 @@ pub fn clamp_tcp_mss(tcp: &mut [u8], max_mss: u16) -> Result<MssClamp, MssError>
         if i >= doff {
             break;
         }
-        let kind = *tcp.get(i).ok_or(MssError::Truncated)?;
+        let kind = *tcp.get(i)?;
         match kind {
             0 => break,
             1 => {
@@ -146,71 +107,68 @@ pub fn clamp_tcp_mss(tcp: &mut [u8], max_mss: u16) -> Result<MssClamp, MssError>
             }
             _ => {}
         }
-        let len = *tcp.get(i + 1).ok_or(MssError::Malformed)? as usize;
+        let len = *tcp.get(i + 1)? as usize;
         if len < 2 || i + len > doff {
-            return Err(MssError::Malformed);
+            return None;
         }
         if kind == 2 {
             if len != 4 {
-                return Err(MssError::Malformed);
+                return None;
             }
             let at = i + 2;
-            let mss = be16(tcp, at).ok_or(MssError::Malformed)?;
+            let mss = be16(tcp, at)?;
             if mss <= max_mss {
-                return Ok(MssClamp::Unchanged(mss));
+                return None;
             }
             // Aligned 16-bit words covering bytes at..at+2, before and after.
             let first = at & !1;
             let words = if at.is_multiple_of(2) { 1 } else { 2 };
             let mut old = [0u16; 2];
             for (w, slot) in old.iter_mut().enumerate().take(words) {
-                *slot = be16(tcp, first + 2 * w).ok_or(MssError::Truncated)?;
+                *slot = be16(tcp, first + 2 * w)?;
             }
             let [hi, lo] = max_mss.to_be_bytes();
-            *tcp.get_mut(at).ok_or(MssError::Truncated)? = hi;
-            *tcp.get_mut(at + 1).ok_or(MssError::Truncated)? = lo;
-            let mut csum = be16(tcp, 16).ok_or(MssError::Truncated)?;
+            *tcp.get_mut(at)? = hi;
+            *tcp.get_mut(at + 1)? = lo;
+            let mut csum = be16(tcp, 16)?;
             for (w, &o) in old.iter().enumerate().take(words) {
-                let n = be16(tcp, first + 2 * w).ok_or(MssError::Truncated)?;
+                let n = be16(tcp, first + 2 * w)?;
                 csum = csum_replace(csum, o, n);
             }
             let [c0, c1] = csum.to_be_bytes();
-            *tcp.get_mut(16).ok_or(MssError::Truncated)? = c0;
-            *tcp.get_mut(17).ok_or(MssError::Truncated)? = c1;
-            return Ok(MssClamp::Clamped {
-                from: mss,
-                to: max_mss,
-            });
+            *tcp.get_mut(16)? = c0;
+            *tcp.get_mut(17)? = c1;
+            return Some(());
         }
         i += len;
     }
-    Ok(MssClamp::NoMssOption)
+    None
 }
 
 /// Clamps the MSS of an inner IPv4 packet carrying TCP to
 /// [`mss_for_inner_mtu_v4`]`(inner_mtu)`. Anything that is not an unfragmented
-/// (or first-fragment) IPv4 TCP SYN or SYN-ACK is left alone.
-pub fn clamp_mss_ipv4(packet: &mut [u8], inner_mtu: u16) -> Result<MssClamp, MssError> {
-    let vihl = *packet.first().ok_or(MssError::Truncated)?;
+/// (or first-fragment) IPv4 TCP SYN or SYN-ACK is left alone (`None`).
+pub fn clamp_mss_ipv4(packet: &mut [u8], inner_mtu: u16) -> Option<()> {
+    let vihl = *packet.first()?;
     if vihl >> 4 != 4 {
-        return Err(MssError::Malformed);
+        return None;
     }
     let ihl = (vihl & 0x0f) as usize * 4;
     if ihl < IPV4_HEADER_LEN {
-        return Err(MssError::Malformed);
+        return None;
     }
-    let total = be16(packet, 2).ok_or(MssError::Truncated)? as usize;
+    let total = be16(packet, 2)? as usize;
     if total < ihl || total > packet.len() {
-        return Err(MssError::Truncated);
+        return None;
     }
-    if *packet.get(9).ok_or(MssError::Truncated)? != 6 {
-        return Ok(MssClamp::NotSyn);
+    if *packet.get(9)? != 6 {
+        return None;
     }
-    let frag = be16(packet, 6).ok_or(MssError::Truncated)?;
+    let frag = be16(packet, 6)?;
     if frag & 0x1fff != 0 {
-        return Ok(MssClamp::NotSyn);
+        return None;
     }
-    let tcp = packet.get_mut(ihl..total).ok_or(MssError::Truncated)?;
+    let tcp = packet.get_mut(ihl..total)?;
     clamp_tcp_mss(tcp, mss_for_inner_mtu_v4(inner_mtu))
 }
 
@@ -292,37 +250,36 @@ mod tests {
             vec![1, 1, 4, 2, 2, 4, 0x05, 0xb4],
         ] {
             let mut p = syn(&opts);
-            let r = clamp_mss_ipv4(&mut p, 1400).unwrap();
-            assert_eq!(
-                r,
-                MssClamp::Clamped {
-                    from: 1460,
-                    to: 1360
-                },
-                "{opts:?}"
-            );
+            let at = p.windows(4).position(|w| w == [2, 4, 0x05, 0xb4]).unwrap();
+            assert_eq!(clamp_mss_ipv4(&mut p, 1400), Some(()), "{opts:?}");
+            assert_eq!(p[at..at + 4], [2, 4, 0x05, 0x50], "{opts:?}");
             let stored = u16::from_be_bytes([p[36], p[37]]);
             assert_eq!(stored, tcp_csum(&p), "{opts:?}");
-            assert_eq!(clamp_mss_ipv4(&mut p, 1400), Ok(MssClamp::Unchanged(1360)));
+            assert_eq!(clamp_mss_ipv4(&mut p, 1400), None);
         }
     }
 
     #[test]
     fn leaves_other_packets() {
-        let mut p = syn(&[1, 1, 1, 0]);
-        assert_eq!(clamp_mss_ipv4(&mut p, 1400), Ok(MssClamp::NoMssOption));
-        let mut p = syn(&[2, 4, 5, 0xb4]);
-        p[33] = 0x10; // ACK only
-        assert_eq!(clamp_mss_ipv4(&mut p, 1400), Ok(MssClamp::NotSyn));
-        let mut p = syn(&[2, 4, 5, 0xb4]);
-        p[9] = 17;
-        assert_eq!(clamp_mss_ipv4(&mut p, 1400), Ok(MssClamp::NotSyn));
-        let mut p = syn(&[2, 3, 5, 0xb4]);
-        assert_eq!(clamp_mss_ipv4(&mut p, 1400), Err(MssError::Malformed));
-        let mut p = syn(&[2, 0, 5, 0xb4]);
-        assert_eq!(clamp_mss_ipv4(&mut p, 1400), Err(MssError::Malformed));
-        let mut p = syn(&[2, 4, 5, 0xb4]);
-        assert_eq!(clamp_mss_ipv4(&mut p[..30], 1400), Err(MssError::Truncated));
+        let mss = [2, 4, 5, 0xb4];
+        let with = |at: usize, v: u8| {
+            let mut p = syn(&mss);
+            p[at] = v;
+            p
+        };
+        for (what, p) in [
+            ("no MSS option", syn(&[1, 1, 1, 0])),
+            ("ACK only", with(33, 0x10)),
+            ("UDP", with(9, 17)),
+            ("not the first fragment", with(7, 1)),
+            ("bad option length", syn(&[2, 3, 5, 0xb4])),
+            ("option length zero", syn(&[2, 0, 5, 0xb4])),
+            ("truncated", syn(&mss)[..30].to_vec()),
+        ] {
+            let mut q = p.clone();
+            assert_eq!(clamp_mss_ipv4(&mut q, 1400), None, "{what}");
+            assert_eq!(q, p, "{what}");
+        }
     }
 
     #[test]

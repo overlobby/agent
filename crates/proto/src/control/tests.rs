@@ -273,6 +273,14 @@ fn unknown_and_reserved_types() {
     );
 }
 
+/// No bans, no guarded tunnels and nobody allowed in to those.
+fn push_empty_lists(b: &mut std::vec::Vec<u8>) {
+    for stride in [PlayerRecord::WIRE_LEN, EndpointRecord::WIRE_LEN, PlayerRecord::WIRE_LEN] {
+        b.extend_from_slice(&0u16.to_be_bytes());
+        b.push(stride as u8);
+    }
+}
+
 #[test]
 fn forward_compatible_extensions() {
     // Unknown TLV in a keepalive is skipped; trailing bytes after a fixed
@@ -306,8 +314,8 @@ fn forward_compatible_extensions() {
     b.extend_from_slice(&0u16.to_be_bytes());
     b.extend_from_slice(&1u16.to_be_bytes());
     b.extend_from_slice(&1u16.to_be_bytes());
-    b.push(23);
-    let mut rec = [0u8; 23];
+    b.push(EndpointRecord::WIRE_LEN as u8 + 2);
+    let mut rec = [0u8; EndpointRecord::WIRE_LEN + 2];
     rec[..8].copy_from_slice(&1u64.to_be_bytes());
     rec[12] = 17;
     rec[13..15].copy_from_slice(&7777u16.to_be_bytes());
@@ -315,6 +323,7 @@ fn forward_compatible_extensions() {
     b.extend_from_slice(&rec);
     b.extend_from_slice(&0u16.to_be_bytes());
     b.push(8);
+    push_empty_lists(&mut b);
     match ControlMessage::decode(&b).unwrap() {
         ControlMessage::SessionInfo(s) => {
             let e: std::vec::Vec<_> = s.endpoints.iter().collect();
@@ -592,46 +601,6 @@ fn pagination_and_assembly() {
     assert!(paginate_session_info(1, &[], &[], &[], &[], 10).is_err());
 }
 
-/// A short (v1, 21-byte) record stride decodes with the newer fields at
-/// their defaults; a stride below the v1 minimum is refused.
-#[test]
-fn v1_stride_records_default_new_fields() {
-    let mut b = std::vec::Vec::new();
-    b.push(MessageType::SessionInfo as u8);
-    b.push(SESSION_INFO_FORMAT);
-    b.extend_from_slice(&5u64.to_be_bytes());
-    b.extend_from_slice(&0u16.to_be_bytes());
-    b.extend_from_slice(&1u16.to_be_bytes());
-    b.extend_from_slice(&1u16.to_be_bytes());
-    b.push(ENDPOINT_RECORD_V1_LEN as u8);
-    let mut rec = [0u8; ENDPOINT_RECORD_V1_LEN];
-    rec[..8].copy_from_slice(&3u64.to_be_bytes());
-    rec[12] = 6;
-    rec[13..15].copy_from_slice(&25565u16.to_be_bytes());
-    rec[15..17].copy_from_slice(&1u16.to_be_bytes());
-    rec[17..19].copy_from_slice(&40001u16.to_be_bytes());
-    rec[19..21].copy_from_slice(&(ENDPOINT_HOSTNAME_ROUTED | ENDPOINT_MESH).to_be_bytes());
-    b.extend_from_slice(&rec);
-    b.extend_from_slice(&0u16.to_be_bytes());
-    b.push(8);
-    match ControlMessage::decode(&b).unwrap() {
-        ControlMessage::SessionInfo(s) => {
-            let e: std::vec::Vec<_> = s.endpoints.iter().collect();
-            assert_eq!(e.len(), 1);
-            assert!(e[0].profile.is_empty());
-            assert!(e[0].label.is_empty() && e[0].domain.is_empty());
-            assert!(e[0].mesh());
-            assert!(e[0].is_hostname_routed());
-            assert!(!e[0].proxy_v2_hint());
-        }
-        other => panic!("{other:?}"),
-    }
-    // Stride 20 is shorter than any record version.
-    let at = 1 + 1 + 8 + 2 + 2 + 2;
-    b[at] = 20;
-    assert!(ControlMessage::decode(&b).is_err());
-}
-
 /// Agent to PoP: `Keepalive` TLV 2, `TunnelHealth`
 /// revision 2 and `StatusReport` TLV 7 work between older and newer
 /// readers and writers in both directions.
@@ -805,11 +774,12 @@ fn fixed_text_rules() {
     b.extend_from_slice(&rec);
     b.extend_from_slice(&0u16.to_be_bytes());
     b.push(8);
+    push_empty_lists(&mut b);
     match ControlMessage::decode(&b).unwrap() {
         ControlMessage::SessionInfo(s) => assert_eq!(s.endpoints.iter().next(), Some(good)),
         other => panic!("{other:?}"),
     }
-    let profile_at = head + ENDPOINT_RECORD_V1_LEN;
+    let profile_at = head + 21;
     let mut bad = b.clone();
     bad[profile_at + 30] = b'x'; // after the NUL padding starts
     assert!(ControlMessage::decode(&bad).is_err());

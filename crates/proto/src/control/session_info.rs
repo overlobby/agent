@@ -11,9 +11,9 @@
 //! | `pages` | u16 | Total pages for this `config_version` (at least 1) |
 //! | endpoints | list | [`EndpointRecord`]s, see [`super::List`] |
 //! | pools | list | [`PoolAddress`]es covering every PoP address of the pools used |
-//! | bans | list | [`PlayerRecord`]s: players the agent must refuse. Absent from older PoPs |
-//! | guarded | list | [`EndpointRecord`]s of tunnels with [`ENDPOINT_ALLOW_ONLY`]. Not among the endpoints above, so that an agent too old to keep strangers out does not serve them. Absent from older PoPs |
-//! | allowed | list | [`PlayerRecord`]s: the only players the agent lets in to those. Absent from older PoPs |
+//! | bans | list | [`PlayerRecord`]s: players the agent must refuse. |
+//! | guarded | list | [`EndpointRecord`]s of tunnels with [`ENDPOINT_ALLOW_ONLY`]. Not among the endpoints above, so that an agent too old to keep strangers out does not serve them. |
+//! | allowed | list | [`PlayerRecord`]s: the only players the agent lets in to those. |
 //!
 //! The agent asks for pages with `SessionInfoRequest` and asks again for any
 //! page it is missing; the PoP may also send page 0 unsolicited after the
@@ -65,10 +65,6 @@ pub const LABEL_LEN: usize = 63;
 /// Width of [`EndpointRecord::domain`] on the wire (the length limit of a
 /// player domain in the control plane).
 pub const DOMAIN_LEN: usize = 63;
-
-/// First revision of the endpoint record (format 1 as first shipped): the
-/// fields up to `flags`. Readers accept this stride and default the rest.
-pub const ENDPOINT_RECORD_V1_LEN: usize = 21;
 
 /// Fixed-width ASCII text in a record: zero-padded on the wire, at most `N`
 /// visible ASCII bytes (`0x21..=0x7e`), no NUL inside.
@@ -174,8 +170,7 @@ impl<const N: usize> fmt::Display for FixedText<N> {
 /// One public endpoint (or block of consecutive ports) of a tunnel, with
 /// what the agent needs to serve the tunnel without the control plane.
 ///
-/// Wire layout (211 bytes; the first 21 are revision 1, the first 148
-/// revision 2; readers accept both and default the rest):
+/// Wire layout (211 bytes):
 ///
 /// | Offset | Size | Field |
 /// |---|---|---|
@@ -300,12 +295,11 @@ impl EndpointRecord {
 
 impl Sealed for EndpointRecord {}
 impl Record for EndpointRecord {
-    const WIRE_LEN: usize = ENDPOINT_RECORD_V1_LEN + PROFILE_ID_LEN + LABEL_LEN + DOMAIN_LEN;
-    const MIN_WIRE_LEN: usize = ENDPOINT_RECORD_V1_LEN;
+    const WIRE_LEN: usize = 21 + PROFILE_ID_LEN + LABEL_LEN + DOMAIN_LEN;
 
     fn read(bytes: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(bytes);
-        let mut rec = Self {
+        let rec = Self {
             tunnel_id: r.u64()?,
             pool_id: r.u32()?,
             proto: r.u8()?,
@@ -313,21 +307,15 @@ impl Record for EndpointRecord {
             port_count: r.u16()?,
             alias_port: r.u16()?,
             flags: r.u16()?,
-            ..Self::default()
+            profile: FixedText::read(&mut r)?,
+            label: FixedText::read(&mut r)?,
+            domain: FixedText::read(&mut r)?,
         };
         if rec.port_count == 0 {
             return Err(DecodeError::Invalid("endpoint port_count zero"));
         }
         if u32::from(rec.public_port) + u32::from(rec.port_count) > 65536 {
             return Err(DecodeError::Invalid("endpoint port range"));
-        }
-        // Later revisions' fields, present when the stride carries them.
-        if r.remaining() >= PROFILE_ID_LEN + LABEL_LEN {
-            rec.profile = FixedText::read(&mut r)?;
-            rec.label = FixedText::read(&mut r)?;
-        }
-        if r.remaining() >= DOMAIN_LEN {
-            rec.domain = FixedText::read(&mut r)?;
         }
         Ok(rec)
     }
@@ -479,9 +467,9 @@ impl<'a> SessionInfo<'a> {
         }
         let endpoints = List::decode(r)?;
         let pools = List::decode(r)?;
-        let bans = List::decode_if_any(r)?;
-        let guarded = List::decode_if_any(r)?;
-        let allowed = List::decode_if_any(r)?;
+        let bans = List::decode(r)?;
+        let guarded = List::decode(r)?;
+        let allowed = List::decode(r)?;
         Ok(Self {
             config_version,
             page,

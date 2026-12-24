@@ -9,24 +9,14 @@
 //!
 //! # What the MAC covers
 //!
-//! The MAC input is the envelope with its `mac` field zeroed, cut to the
-//! coverage selected by [`MAC_COVERAGE`]:
+//! The MAC input is the header with its `mac` field zeroed, then the whole
+//! payload:
 //!
 //! ```text
 //! header bytes 0..20    version, kind, pop, session, seq
-//! slot   bytes 20..28   zero (WholePacket), or payload length as u32 BE
-//!                       followed by four zero bytes (Prefix)
-//! payload               UDP payload bytes 28 .. 28 + covered payload length
+//! slot   bytes 20..28   zero
+//! payload               UDP payload bytes 28 ..
 //! ```
-//!
-//! With [`MacCoverage::WholePacket`] (the version-1 choice) this is exactly
-//! "the header with the MAC field zeroed, then the whole payload".
-//! Switching [`MAC_COVERAGE`] to
-//! `MacCoverage::Prefix(64)` would give the other option considered
-//! (header plus a 64-byte payload prefix with the payload length mixed in).
-//! That is the only change needed here; [`input_word`], [`covered_len`] and
-//! every function in this module follow the constant. It changes the wire
-//! format, so it needs a new envelope version.
 //!
 //! # Feeding the MAC from XDP
 //!
@@ -45,12 +35,12 @@
 //!     if i >= words { break; }
 //!     // bounds check: envelope + 8*i + 8 <= data_end, else drop
 //!     let w = u64::from_le_bytes(load 8 bytes at envelope + 8*i);
-//!     st.compress(mac::input_word(i, w, plen));
+//!     st.compress(mac::input_word(i, w));
 //! }
 //! // tail: one 8-byte load ending exactly at the end of the covered bytes
 //! // (always in bounds, clen >= 28), then shift away what was already hashed
 //! let last8 = u64::from_le_bytes(load 8 bytes at envelope + clen - 8);
-//! let tail  = mac::input_word(words, mac::tail_from_last8(last8, rem), plen);
+//! let tail  = mac::input_word(words, mac::tail_from_last8(last8, rem));
 //! let tag   = st.finish(tail, clen);
 //! if !mac::ct_eq(tag, u64::from_le_bytes(header.mac)) { drop }
 //! ```
@@ -66,35 +56,13 @@
 use crate::{envelope::Header, MAC_KEY_LEN, MAC_LEN, MAX_DATAGRAM_LEN};
 use core::fmt;
 
-/// How much of the payload the MAC covers. See the module docs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MacCoverage {
-    /// Header and the whole payload.
-    WholePacket,
-    /// Header, the payload length, and at most this many payload bytes
-    /// (considered, not used).
-    Prefix(usize),
-}
-
-/// The coverage in force. Version 1 is [`MacCoverage::WholePacket`].
-/// Changing this one constant switches to the
-/// fallback.
-pub const MAC_COVERAGE: MacCoverage = MacCoverage::WholePacket;
-
-/// Most payload bytes the MAC covers.
-pub const COVERED_PAYLOAD_MAX: usize = match MAC_COVERAGE {
-    MacCoverage::WholePacket => MAX_DATAGRAM_LEN - Header::LEN,
-    MacCoverage::Prefix(n) => n,
-};
-
-/// Whether the payload length is written into the MAC input's slot.
-pub const MIXES_PAYLOAD_LEN: bool = matches!(MAC_COVERAGE, MacCoverage::Prefix(_));
+/// Most payload bytes the MAC covers: all a datagram holds.
+const COVERED_PAYLOAD_MAX: usize = MAX_DATAGRAM_LEN - Header::LEN;
 
 /// Longest MAC input in bytes.
-pub const MAX_INPUT_LEN: usize = Header::LEN + COVERED_PAYLOAD_MAX;
+pub const MAX_INPUT_LEN: usize = MAX_DATAGRAM_LEN;
 
-/// Loop bound for full 8-byte words of MAC input: 184 for whole-packet
-/// coverage, 11 for a 64-byte prefix.
+/// Loop bound for full 8-byte words of MAC input.
 pub const MAX_FULL_WORDS: usize = MAX_INPUT_LEN / 8;
 
 const C0: u64 = 0x736f_6d65_7073_6575;
@@ -232,21 +200,15 @@ pub const fn covered_len(payload_len: usize) -> usize {
 
 /// Turns the little-endian word at envelope offset `8 * index` into MAC
 /// input word `index`: zeroes the `mac` field (bytes 20..28, which fall in
-/// words 2 and 3) and, under prefix coverage, writes the payload length
-/// into bytes 20..24. Every other word passes through unchanged.
+/// words 2 and 3). Every other word passes through unchanged.
 ///
 /// Also correct for a partial final word (bytes past the message already
 /// zero), which is how the tail is masked when the payload is under 4 bytes.
 #[inline(always)]
-pub const fn input_word(index: usize, packet_word: u64, payload_len: usize) -> u64 {
+pub const fn input_word(index: usize, packet_word: u64) -> u64 {
     if index == 2 {
-        // Keep bytes 16..20 (low half), replace 20..24.
-        let slot = if MIXES_PAYLOAD_LEN {
-            ((payload_len as u32).swap_bytes() as u64) << 32
-        } else {
-            0
-        };
-        (packet_word & 0x0000_0000_ffff_ffff) | slot
+        // Keep bytes 16..20 (low half), zero 20..24.
+        packet_word & 0x0000_0000_ffff_ffff
     } else if index == 3 {
         // Zero bytes 24..28 (low half), keep payload bytes 0..4.
         packet_word & 0xffff_ffff_0000_0000
@@ -331,10 +293,10 @@ pub fn compute_u64(key: &[u8; MAC_KEY_LEN], packet: &[u8]) -> Result<u64, MacErr
         if i >= words {
             break;
         }
-        st.compress(input_word(i, load_le(packet, i * 8), plen));
+        st.compress(input_word(i, load_le(packet, i * 8)));
     }
     let last8 = load_le(packet, clen - 8);
-    let tail = input_word(words, tail_from_last8(last8, rem), plen);
+    let tail = input_word(words, tail_from_last8(last8, rem));
     Ok(st.finish(tail, clen))
 }
 
@@ -573,9 +535,6 @@ mod tests {
             let mut input = [0u8; MAX_DATAGRAM_LEN];
             input[..clen].copy_from_slice(&pkt[..clen]);
             input[20..28].fill(0);
-            if MIXES_PAYLOAD_LEN {
-                input[20..24].copy_from_slice(&(plen as u32).to_be_bytes());
-            }
             assert_eq!(
                 compute_u64(&key, pkt).unwrap(),
                 siphash24(&key, &input[..clen]),
@@ -594,7 +553,7 @@ mod tests {
         assert_eq!(verify(&key, &pkt), Err(MacError::Mismatch));
         seal(&key, &mut pkt).unwrap();
         assert_eq!(verify(&key, &pkt), Ok(()));
-        // Every single-bit flip anywhere is caught (whole-packet coverage).
+        // Every single-bit flip anywhere is caught.
         for byte in 0..pkt.len() {
             for bit in 0..8 {
                 let mut t = pkt;

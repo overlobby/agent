@@ -18,7 +18,7 @@
 //! | `0x23` | `Snapshot` | `snapshot_id` u64, `part` u16, `parts` u16 (`part < parts`), record list of [`LinkRecord`] |
 //! | `0x24` | `Probe` | `probe_seq` u64, `sent_us` u64 (sender's monotonic clock) |
 //! | `0x25` | `ProbeReply` | `probe_seq` u64, `sent_us` u64 (both echoed), `received_us` u64 (replier's clock) |
-//! | `0x26` | `RouteNack` | `agent` [32], `flags` u8 (bit 0: a record follows), then one [`LinkRecord`] if flagged: 73 bytes, or 56 from an older sender |
+//! | `0x26` | `RouteNack` | `agent` [32], `flags` u8 (bit 0: a record follows), then one [`LinkRecord`] if flagged |
 //! | `0x27` | `Goodbye` | `reason` u8 (0 unspecified, 1 draining, 2 shutting down) |
 //! | `0x28` | `PlayerRelay` | `agent` [32], `report_id` u32, `part` u8, `parts` u8 (`part < parts <= 8`), `flags` u16 (bit 0 truncated), record list of [`PlayerSample`] (at most 30) |
 //! | `0x29` | `PlayerPass` | `id` [16], `tunnel` u64, `player_addr` u32, `player_port` u16 |
@@ -39,10 +39,7 @@
 //! now, from one that still has some from before, so that they count there.
 //! It is sent every second; one that is a few seconds old says nothing.
 //!
-//! A [`LinkRecord`] is 73 bytes. Records of the first revision are 56 bytes
-//! (the list stride, or what follows a `RouteNack`); they read as hosting no
-//! world (`world`, `term` and `world_flags` zero). A reader that knows only
-//! the first 56 bytes skips the rest.
+//! A [`LinkRecord`] is 73 bytes.
 //!
 //! | Offset | Field | Meaning |
 //! |---|---|---|
@@ -101,9 +98,6 @@ pub const NACK_HAS_RECORD: u8 = 1 << 0;
 
 /// Bytes of one [`LinkRecord`] on the wire.
 pub const LINK_RECORD_LEN: usize = 73;
-/// Bytes of a [`LinkRecord`] of the first revision, without the world
-/// fields. Still accepted.
-pub const LINK_RECORD_V1_LEN: usize = 56;
 
 const UPDATE_FIXED: usize = 8;
 const SNAPSHOT_FIXED: usize = 8 + 2 + 2;
@@ -166,7 +160,6 @@ pub struct LinkRecord {
 impl Sealed for LinkRecord {}
 impl Record for LinkRecord {
     const WIRE_LEN: usize = LINK_RECORD_LEN;
-    const MIN_WIRE_LEN: usize = LINK_RECORD_V1_LEN;
 
     fn read(bytes: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(bytes);
@@ -178,12 +171,9 @@ impl Record for LinkRecord {
         let mtu = r.u16()?;
         let version = r.u64()?;
         let agent_rtt_ms = r.u16()?;
-        // A first-revision record ends here and hosts no world.
-        let (world, term, world_flags) = if r.remaining() >= LINK_RECORD_LEN - LINK_RECORD_V1_LEN {
-            (r.u64()?, r.u64()?, r.u8()?)
-        } else {
-            (0, 0, 0)
-        };
+        let world = r.u64()?;
+        let term = r.u64()?;
+        let world_flags = r.u8()?;
         if pop == 0 {
             return Err(DecodeError::Invalid("link record PoP id zero"));
         }
@@ -505,14 +495,7 @@ impl<'a> MeshMessage<'a> {
                 let agent = r.array::<32>()?;
                 let flags = r.u8()?;
                 let record = if flags & NACK_HAS_RECORD != 0 {
-                    // 73 bytes, or exactly 56 from a sender of the first
-                    // revision. Anything between is neither.
-                    let len = match r.remaining() {
-                        n if n >= LINK_RECORD_LEN => LINK_RECORD_LEN,
-                        LINK_RECORD_V1_LEN => LINK_RECORD_V1_LEN,
-                        _ => return Err(DecodeError::Invalid("route nack record length")),
-                    };
-                    Some(LinkRecord::read(r.bytes(len)?)?)
+                    Some(LinkRecord::read(r.bytes(LINK_RECORD_LEN)?)?)
                 } else {
                     None
                 };
@@ -675,13 +658,6 @@ mod tests {
             term: if n == 4 { 9 } else { 0 },
             world_open: n == 4,
         }
-    }
-
-    /// The record as a writer of the first revision encoded it.
-    fn v1_bytes(r: &LinkRecord) -> [u8; LINK_RECORD_V1_LEN] {
-        let mut b = [0u8; LINK_RECORD_LEN];
-        r.write(&mut b).unwrap();
-        b[..LINK_RECORD_V1_LEN].try_into().unwrap()
     }
 
     fn samples(recs: &[LinkRecord]) -> std::vec::Vec<MeshMessage<'_>> {
@@ -898,120 +874,17 @@ mod tests {
         // Unknown flag bits are ignored.
         b[72] = 0xfe;
         assert!(!LinkRecord::read(&b).unwrap().world_open);
-        // The first 56 bytes are what a first-revision writer sends for the
-        // same link, and they read as no world.
-        let old = LinkRecord::read(&v1_bytes(&r)).unwrap();
-        assert_eq!(
-            old,
-            LinkRecord {
-                world: 0,
-                term: 0,
-                world_open: false,
-                ..r
-            }
-        );
-        // Between 56 and 73 bytes: the world fields are not there.
-        assert_eq!(LinkRecord::read(&b[..72]).unwrap(), old);
-        assert!(LinkRecord::read(&b[..55]).is_err());
-    }
-
-    /// A list body as an older writer sends it: `count` u16, `stride` 56.
-    fn v1_list(recs: &[LinkRecord]) -> std::vec::Vec<u8> {
-        let mut body = std::vec::Vec::new();
-        body.extend_from_slice(&(recs.len() as u16).to_be_bytes());
-        body.push(LINK_RECORD_V1_LEN as u8);
-        for r in recs {
-            body.extend_from_slice(&v1_bytes(r));
-        }
-        body
+        assert!(LinkRecord::read(&b[..72]).is_err());
     }
 
     #[test]
-    fn old_and_new_strides_interoperate() {
-        let recs = [rec(1), rec(4)];
-        let no_world: std::vec::Vec<_> = recs
-            .iter()
-            .map(|r| LinkRecord {
-                world: 0,
-                term: 0,
-                world_open: false,
-                ..*r
-            })
-            .collect();
-        // Old writer, new reader: LinkUpdate and Snapshot with stride 56.
-        let mut update = 5u64.to_be_bytes().to_vec();
-        update.extend_from_slice(&v1_list(&recs));
-        let mut snapshot = 7u64.to_be_bytes().to_vec();
-        snapshot.extend_from_slice(&[0, 0, 0, 1]);
-        snapshot.extend_from_slice(&v1_list(&recs));
-        for (t, body) in [(TYPE_LINK_UPDATE, &update), (TYPE_SNAPSHOT, &snapshot)] {
-            let m = MeshMessage::decode(MeshFrame { msg_type: t, body }).unwrap().unwrap();
-            let records = match m {
-                MeshMessage::LinkUpdate { records, .. } | MeshMessage::Snapshot { records, .. } => {
-                    records
-                }
-                _ => panic!("{m:?}"),
-            };
-            assert_eq!(records.iter().collect::<std::vec::Vec<_>>(), no_world);
-        }
-        // New writer, old reader: stride 73, and the first 56 bytes of each
-        // record are the old record.
-        let m = MeshMessage::LinkUpdate {
-            update_seq: 5,
-            records: List::Slice(&recs),
-        };
+    fn cut_short_route_nack_is_refused() {
         let mut body = [0u8; 512];
-        let n = m.encode_body(&mut body).unwrap();
-        assert_eq!(body[10], LINK_RECORD_LEN as u8);
-        for (i, r) in recs.iter().enumerate() {
-            let at = 11 + i * LINK_RECORD_LEN;
-            assert_eq!(body[at..at + LINK_RECORD_V1_LEN], v1_bytes(r));
-        }
-        assert_eq!(n, 11 + 2 * LINK_RECORD_LEN);
-
-        // RouteNack: an old sender's 56-byte record; a new sender's 73,
-        // whose first 56 bytes an old reader takes.
-        let mut nack = [9u8; 32].to_vec();
-        nack.push(NACK_HAS_RECORD);
-        nack.extend_from_slice(&v1_bytes(&recs[1]));
-        assert_eq!(
-            MeshMessage::decode(MeshFrame {
-                msg_type: TYPE_ROUTE_NACK,
-                body: &nack
-            })
-            .unwrap(),
-            Some(MeshMessage::RouteNack {
-                agent: [9; 32],
-                record: Some(no_world[1])
-            })
-        );
-        let new = MeshMessage::RouteNack {
-            agent: [9; 32],
-            record: Some(recs[1]),
-        };
-        let n = new.encode_body(&mut body).unwrap();
+        let n = MeshMessage::RouteNack { agent: [9; 32], record: Some(rec(4)) }.encode_body(&mut body).unwrap();
         assert_eq!(n, 33 + LINK_RECORD_LEN);
-        assert_eq!(body[..33 + LINK_RECORD_V1_LEN], nack[..]);
-        // A record cut short of 56 bytes is refused.
-        assert!(MeshMessage::decode(MeshFrame {
-            msg_type: TYPE_ROUTE_NACK,
-            body: &nack[..nack.len() - 1]
-        })
-        .is_err());
-        // So is one of 57 to 72 bytes: neither revision's, and not to be read
-        // as the first.
-        let mut full = [9u8; 32].to_vec();
-        full.push(NACK_HAS_RECORD);
-        full.extend_from_slice(&body[33..33 + LINK_RECORD_LEN]);
-        for len in LINK_RECORD_V1_LEN + 1..LINK_RECORD_LEN {
-            assert!(
-                MeshMessage::decode(MeshFrame {
-                    msg_type: TYPE_ROUTE_NACK,
-                    body: &full[..33 + len]
-                })
-                .is_err(),
-                "{len}"
-            );
+        for len in 33..n {
+            let frame = MeshFrame { msg_type: TYPE_ROUTE_NACK, body: &body[..len] };
+            assert!(MeshMessage::decode(frame).is_err(), "{len}");
         }
     }
 

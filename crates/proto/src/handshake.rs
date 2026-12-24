@@ -888,11 +888,6 @@ impl AgentInitiator {
         Ok((Self { core }, bytes))
     }
 
-    /// The random index carried in message 1.
-    pub fn sender_index(&self) -> u32 {
-        self.core.sender_index
-    }
-
     /// Processes message 2. On `Accepted`, start sending under the new
     /// session at once (the first packet confirms it at the PoP); keep
     /// accepting packets on the previous session for its grace period.
@@ -936,11 +931,6 @@ impl MeshInitiator {
         let prologue = mesh_prologue(hello.pop_id, peer_id);
         let (core, bytes) = InitiatorCore::start(local, peer_key, &prologue, hello.encode(), rng)?;
         Ok((Self { core }, bytes))
-    }
-
-    /// The random index carried in message 1.
-    pub fn sender_index(&self) -> u32 {
-        self.core.sender_index
     }
 
     /// Processes message 2.
@@ -1053,11 +1043,6 @@ impl IncomingAgent {
         &self.hello
     }
 
-    /// The initiator's index, echoed in message 2.
-    pub fn sender_index(&self) -> u32 {
-        self.core.sender_index
-    }
-
     /// Builds message 2 accepting the agent. Install the session as pending
     /// before sending.
     pub fn accept(
@@ -1161,23 +1146,11 @@ impl IncomingMesh {
     }
 }
 
-/// Message 1 was not newer than the last one accepted from this key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ReplayedInit;
-
-impl fmt::Display for ReplayedInit {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("replayed handshake initiation")
-    }
-}
-
-impl std::error::Error for ReplayedInit {}
-
 /// Why [`TimestampGuard::check_and_record`] refused a message 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GuardError {
     /// Not newer than the last one accepted from this key: a replay.
-    Replayed(ReplayedInit),
+    Replayed,
     /// The key is new and the table is at its limit. Nothing was recorded;
     /// drop the message (the limit is a safety net: callers record only
     /// configured keys and [`TimestampGuard::retain`] the configured set).
@@ -1187,7 +1160,7 @@ pub enum GuardError {
 impl fmt::Display for GuardError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Replayed(r) => r.fmt(f),
+            Self::Replayed => f.write_str("replayed handshake initiation"),
             Self::Full => f.write_str("handshake timestamp table full"),
         }
     }
@@ -1235,7 +1208,7 @@ impl TimestampGuard {
     pub fn check_and_record(&mut self, key: &PublicKey, ts: Tai64N) -> Result<(), GuardError> {
         let full = self.last.len() >= self.limit;
         match self.last.get_mut(key) {
-            Some(prev) if ts <= *prev => Err(GuardError::Replayed(ReplayedInit)),
+            Some(prev) if ts <= *prev => Err(GuardError::Replayed),
             Some(prev) => {
                 *prev = ts;
                 Ok(())

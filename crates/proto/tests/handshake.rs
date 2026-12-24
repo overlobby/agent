@@ -68,7 +68,6 @@ fn agent_handshake_agrees_on_session() {
     let incoming = read_agent_init(w.pop.secret(), POP_ID, &m1).unwrap();
     assert_eq!(incoming.agent_key(), w.agent.public());
     assert_eq!(incoming.hello(), &hello(100));
-    assert_eq!(incoming.sender_index(), init.sender_index());
     assert_eq!(negotiate_version(incoming.hello().versions), Some(1));
 
     let mut guard = TimestampGuard::new();
@@ -187,7 +186,7 @@ fn wrong_pop_key_fails() {
     let fake = read_agent_init(impostor.secret(), POP_ID, &m1b).unwrap();
     let mut m2 = fake.accept(&welcome(&mut w.rng), &mut w.rng).unwrap();
     // Point the forged reply at the real handshake's index.
-    m2[Header::LEN + 1..Header::LEN + 5].copy_from_slice(&init.sender_index().to_be_bytes());
+    m2[Header::LEN + 1..Header::LEN + 5].copy_from_slice(&m1[Header::LEN + 1..Header::LEN + 5]);
     assert_eq!(init.read_response(&m2), Err(HandshakeError::Noise));
     // The forgery did not abort the pending handshake: the real PoP's
     // answer still completes it.
@@ -252,7 +251,7 @@ fn replayed_message_one_is_detected_and_never_takes_over() {
     let replay = read_agent_init(w.pop.secret(), POP_ID, &m1).unwrap();
     assert_eq!(
         guard.check_and_record(&replay.agent_key(), replay.hello().timestamp),
-        Err(GuardError::Replayed(ReplayedInit))
+        Err(GuardError::Replayed)
     );
 
     // After a PoP restart the guard is empty: the replay is answered, but the

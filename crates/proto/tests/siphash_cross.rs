@@ -65,9 +65,6 @@ fn envelope_mac_matches_reference_definition() {
         let clen = mac::covered_len(plen);
         let mut input = pkt[..clen].to_vec();
         input[20..28].fill(0);
-        if mac::MIXES_PAYLOAD_LEN {
-            input[20..24].copy_from_slice(&(plen as u32).to_be_bytes());
-        }
         assert_eq!(
             mac::compute(&key, &pkt).unwrap(),
             Reference::new_with_key(&key).hash(&input).to_le_bytes()

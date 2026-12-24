@@ -270,11 +270,6 @@ impl<const N: usize> LaneReplay<N> {
             .ok_or(ReplayError::WrongLane(lane))?
             .check_and_mark(seq::counter(raw_seq))
     }
-
-    /// The window of one lane.
-    pub fn lane(&self, lane: u8) -> Option<&ReplayWindow> {
-        self.lanes.get(lane as usize)
-    }
 }
 
 /// What the PoP must do with a packet that passed [`pop_check`].
@@ -521,7 +516,7 @@ mod tests {
         assert_eq!(r.check_and_mark(l1(5000)), Ok(()));
         // Lane 1 far ahead neither advances nor blocks lane 0.
         assert_eq!(r.check_and_mark(l0(1)), Ok(()));
-        assert_eq!(r.lane(0).unwrap().top, 1);
+        assert_eq!(r.lanes[0].top, 1);
         assert_eq!(r.check_and_mark(l0(1)), Err(ReplayError::Duplicate));
         assert_eq!(r.check_and_mark(l1(1)), Err(ReplayError::TooOld));
         assert_eq!(r.check_and_mark(l0(2)), Ok(()));

@@ -11,26 +11,13 @@
 //! | 28 | … | payload | Up to the UDP length (never the frame end) |
 //!
 //! All multi-byte fields are big-endian. [`Header`] is a decoded value, not a
-//! memory image of the wire: the XDP program reads fields at the `OFF_*`
-//! offsets below.
+//! memory image of the wire.
 
 use crate::{wire::ensure_len, EncodeError, MAC_LEN, MAX_DATAGRAM_LEN, VERSION};
 use core::fmt;
 
-/// Offset of `version`.
-pub const OFF_VERSION: usize = 0;
-/// Offset of `kind`.
-pub const OFF_KIND: usize = 1;
-/// Offset of `pop` (u16 BE).
-pub const OFF_POP: usize = 2;
-/// Offset of `session` (u64 BE).
-pub const OFF_SESSION: usize = 4;
-/// Offset of `seq` (u64 BE).
-pub const OFF_SEQ: usize = 12;
 /// Offset of `mac` (8 bytes).
 pub const OFF_MAC: usize = 20;
-/// Offset of the payload.
-pub const OFF_PAYLOAD: usize = Header::LEN;
 
 /// What the envelope carries.
 #[repr(u8)]
@@ -338,8 +325,8 @@ mod tests {
             Header::decode(&buf[..Header::LEN - 1]),
             Err(EnvelopeError::Truncated)
         );
-        assert_eq!(&buf[OFF_SESSION..OFF_SEQ], &h.session.to_be_bytes());
-        assert_eq!(&buf[OFF_SEQ..OFF_MAC], &h.seq.to_be_bytes());
+        assert_eq!(&buf[4..12], &h.session.to_be_bytes());
+        assert_eq!(&buf[12..OFF_MAC], &h.seq.to_be_bytes());
     }
 
     #[test]

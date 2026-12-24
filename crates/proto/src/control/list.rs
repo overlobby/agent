@@ -111,14 +111,6 @@ impl<'a, T: Record> List<'a, T> {
         Ok(Self::Wire { bytes, stride })
     }
 
-    /// A list at the end of a message that older peers do not send.
-    pub(crate) fn decode_if_any(r: &mut Reader<'a>) -> Result<Self, DecodeError> {
-        if r.remaining() == 0 {
-            return Ok(Self::empty());
-        }
-        Self::decode(r)
-    }
-
     #[cfg(feature = "std")]
     /// Collects the records into a vector.
     pub fn to_vec(&self) -> Vec<T> {
