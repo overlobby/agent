@@ -3,7 +3,7 @@
 schema = 1
 id = "starbound"
 name = "Starbound"
-revision = 3
+revision = 4
 sources = [
     "https://github.com/OpenStarbound/OpenStarbound/blob/main/source/game/StarNetPacketSocket.cpp",
     "https://starbounder.org/Guide:Setting_Up_Multiplayer",
@@ -18,4 +18,3 @@ name = "game"
 port = 21025
 transport = "tcp"
 validation = "starbound"
-probe = "tcp-connect"

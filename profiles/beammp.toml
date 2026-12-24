@@ -3,7 +3,7 @@
 schema = 1
 id = "beammp"
 name = "BeamMP"
-revision = 3
+revision = 4
 sources = [
     "https://github.com/BeamMP/BeamMP-Server/blob/minor/src/TNetwork.cpp",
     "https://docs.beammp.com/server/create-a-server/",
@@ -16,7 +16,6 @@ name = "game"
 port = 30814
 transport = "tcp"
 validation = "beammp"
-probe = "tcp-connect"
 
 [[ports]]
 name = "game-udp"

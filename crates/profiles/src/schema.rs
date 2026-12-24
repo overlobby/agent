@@ -5,7 +5,6 @@
 //! the crate.
 
 use std::fmt;
-use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -66,17 +65,6 @@ pub enum Routing {
     /// routed by the HTTP `Host` header, and plays on a UDP port of the
     /// tunnel's own.
     BedrockNethernet,
-}
-
-/// How public ports relate to each other when a profile has several.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum PortLayout {
-    /// Each port entry may be allocated anywhere.
-    Independent,
-    /// Every public port keeps the same offset from the first entry's public
-    /// port as the local ports have.
-    FixedOffsets,
 }
 
 /// Named destination sets the agent keeps out of the tunnel even when
@@ -143,36 +131,6 @@ impl Validator {
             | Validator::Beammp
             | Validator::VintageStory => Some(Transport::Tcp),
             Validator::StunBinding | Validator::SteamA2s => Some(Transport::Udp),
-        }
-    }
-}
-
-/// How the agent or share page checks that a server is up (4.4).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Probe {
-    /// No probe.
-    #[default]
-    None,
-    /// TCP connect only.
-    TcpConnect,
-    /// Minecraft Java server list ping (status).
-    MinecraftJavaStatus,
-    /// `GET /v1/join`, the request a Minecraft Bedrock player starts with.
-    BedrockJoin,
-    /// Steam A2S_INFO query.
-    SteamA2sInfo,
-}
-
-impl Probe {
-    /// The transport this probe works on, or `None` for `none`.
-    pub fn transport(self) -> Option<Transport> {
-        match self {
-            Probe::None => None,
-            Probe::TcpConnect | Probe::MinecraftJavaStatus | Probe::BedrockJoin => {
-                Some(Transport::Tcp)
-            }
-            Probe::SteamA2sInfo => Some(Transport::Udp),
         }
     }
 }
@@ -290,9 +248,6 @@ pub struct Port {
     /// First-packet validator applied by the edge.
     #[serde(default)]
     pub validation: Validator,
-    /// How to check that the server is up on this port.
-    #[serde(default)]
-    pub probe: Probe,
     /// Whether the server can accept PROXY protocol on this port.
     #[serde(default)]
     pub proxy_protocol: ProxyProtocol,
@@ -366,9 +321,6 @@ pub struct Profile {
     /// The public port must equal the local port.
     #[serde(default)]
     pub matching_ports: bool,
-    /// Explicit port layout; see [`Profile::port_layout`] for the default.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub port_layout: Option<PortLayout>,
     /// The game server's outbound traffic must leave through the tunnel.
     #[serde(default)]
     pub outbound_via_tunnel: bool,
@@ -466,17 +418,6 @@ impl Profile {
             Ok(profile)
         } else {
             Err(invalid(issues))
-        }
-    }
-
-    /// The effective port layout: the explicit `port_layout`, otherwise
-    /// `fixed-offsets` when `matching_ports` is set or there is more than one
-    /// port entry, otherwise `independent`.
-    pub fn port_layout(&self) -> PortLayout {
-        match self.port_layout {
-            Some(layout) => layout,
-            None if self.matching_ports || self.ports.len() > 1 => PortLayout::FixedOffsets,
-            None => PortLayout::Independent,
         }
     }
 
@@ -584,18 +525,7 @@ impl Profile {
                 if needed != port.transport {
                     issues.push(Issue::TransportMismatch {
                         index,
-                        field: "validation",
                         value: kebab(&port.validation),
-                        needs: needed,
-                    });
-                }
-            }
-            if let Some(needed) = port.probe.transport() {
-                if needed != port.transport {
-                    issues.push(Issue::TransportMismatch {
-                        index,
-                        field: "probe",
-                        value: kebab(&port.probe),
                         needs: needed,
                     });
                 }
@@ -667,9 +597,6 @@ impl Profile {
     }
 
     fn validate_routing(&self, issues: &mut Vec<Issue>) {
-        if self.matching_ports && self.port_layout == Some(PortLayout::Independent) {
-            issues.push(Issue::MatchingPortsWithIndependentLayout);
-        }
         if self.routing != Routing::Port {
             if self.user_ports {
                 issues.push(Issue::HandshakeRoutingWithUserPorts);
@@ -942,13 +869,11 @@ pub enum Issue {
         /// Shared transport.
         transport: Transport,
     },
-    /// A validator or probe used on the wrong transport.
+    /// A validator used on the wrong transport.
     TransportMismatch {
         /// Port entry index.
         index: usize,
-        /// `validation` or `probe`.
-        field: &'static str,
-        /// The validator or probe name.
+        /// The validator's name.
         value: String,
         /// The transport it requires.
         needs: Transport,
@@ -965,8 +890,6 @@ pub enum Issue {
         /// The value in seconds.
         seconds: u64,
     },
-    /// `matching_ports = true` with `port_layout = "independent"`.
-    MatchingPortsWithIndependentLayout,
     /// Hostname routing without exactly one required, single-port TCP entry
     /// named `game`.
     HandshakeRoutingNeedsOneTcpGamePort,
@@ -1052,9 +975,9 @@ impl fmt::Display for Issue {
                 f,
                 "ports[{first}] and ports[{second}] overlap on {transport}"
             ),
-            Issue::TransportMismatch { index, field, value, needs } => write!(
+            Issue::TransportMismatch { index, value, needs } => write!(
                 f,
-                "ports[{index}]: {field} `{value}` works only on {needs} ports"
+                "ports[{index}]: validation `{value}` works only on {needs} ports"
             ),
             Issue::UdpIdleOnTcp { index } => {
                 write!(f, "ports[{index}]: udp_idle is only meaningful on udp ports")
@@ -1064,9 +987,6 @@ impl fmt::Display for Issue {
                 "ports[{index}]: udp_idle of {seconds}s is outside {}s to {}s",
                 UDP_IDLE_MIN.as_secs(),
                 UDP_IDLE_MAX.as_secs()
-            ),
-            Issue::MatchingPortsWithIndependentLayout => f.write_str(
-                "matching_ports = true cannot be combined with port_layout = \"independent\"",
             ),
             Issue::HandshakeRoutingNeedsOneTcpGamePort => f.write_str(
                 "hostname routing needs exactly one required tcp port entry named \"game\" with count = 1",
@@ -1150,18 +1070,6 @@ pub enum Error {
         /// The id.
         id: String,
     },
-    /// Reading a profile directory failed.
-    Io {
-        /// The path being read.
-        path: PathBuf,
-        /// The error.
-        source: std::io::Error,
-    },
-    /// A file name in a profile directory is not valid UTF-8.
-    BadFileName {
-        /// The path.
-        path: PathBuf,
-    },
     /// Serialising the JSON export failed.
     Export(String),
 }
@@ -1178,10 +1086,6 @@ impl fmt::Display for Error {
                 Ok(())
             }
             Error::DuplicateId { id } => write!(f, "profile id `{id}` appears more than once"),
-            Error::Io { path, source } => write!(f, "{}: {source}", path.display()),
-            Error::BadFileName { path } => {
-                write!(f, "{}: file name is not valid UTF-8", path.display())
-            }
             Error::Export(message) => write!(f, "JSON export failed: {message}"),
         }
     }
@@ -1191,7 +1095,6 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Error::Parse { source, .. } => Some(source.as_ref()),
-            Error::Io { source, .. } => Some(source),
             _ => None,
         }
     }

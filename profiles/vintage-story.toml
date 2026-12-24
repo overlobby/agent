@@ -3,7 +3,7 @@
 schema = 1
 id = "vintage-story"
 name = "Vintage Story"
-revision = 4
+revision = 5
 srv = "_vintagestory._tcp"
 sources = [
     "https://wiki.vintagestory.at/Setting_up_a_Multiplayer_Server/en",
@@ -21,7 +21,6 @@ name = "game"
 port = 42420
 transport = "tcp"
 validation = "vintage-story"
-probe = "tcp-connect"
 
 [[ports]]
 name = "game-udp"

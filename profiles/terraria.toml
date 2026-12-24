@@ -3,7 +3,7 @@
 schema = 1
 id = "terraria"
 name = "Terraria"
-revision = 3
+revision = 4
 sources = [
     "https://github.com/tModLoader/tModLoader/blob/1.4.4/patches/tModLoader/Terraria/NetMessage.cs.patch",
     "unverified: default port TCP 7777 is believed, fairly confidently; no game documentation checked yet, and whether tModLoader and TShock use the same default is not checked",
@@ -14,4 +14,3 @@ name = "game"
 port = 7777
 transport = "tcp"
 validation = "terraria"
-probe = "tcp-connect"

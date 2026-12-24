@@ -1,15 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "overlobby-profiles-export-v1",
-  "title": "Overlobby game profiles export, format 1",
+  "$id": "overlobby-profiles-export-v2",
+  "title": "Overlobby game profiles export, format 2",
   "description": "Produced by `cargo run -p overlobby-profiles --bin profiles-export`. Every field is always present; defaults are resolved. Field meanings: crates/profiles/src/schema.rs.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["format", "schema_version", "bundle_revision", "profiles"],
+  "required": ["format", "schema_version", "profiles"],
   "properties": {
-    "format": { "description": "Version of this export shape.", "type": "integer", "enum": [1] },
+    "format": { "description": "Version of this export shape.", "type": "integer", "enum": [2] },
     "schema_version": { "description": "Newest profile file schema the exporter understands.", "type": "integer", "minimum": 1 },
-    "bundle_revision": { "description": "32 hex digits identifying the exact set of profile files.", "type": "string" },
     "profiles": { "description": "Sorted by id.", "type": "array", "items": { "$ref": "#/$defs/profile" } }
   },
   "$defs": {
@@ -18,7 +17,7 @@
       "additionalProperties": false,
       "required": [
         "id", "name", "schema", "revision", "routing", "matching_ports",
-        "port_layout", "outbound_via_tunnel", "outbound_exclude", "user_ports", "extra_of", "web", "srv",
+        "outbound_via_tunnel", "outbound_exclude", "user_ports", "extra_of", "web", "srv",
         "join", "sources", "min_agent", "min_edge", "ports"
       ],
       "properties": {
@@ -28,7 +27,6 @@
         "revision": { "description": "Bumped on every change to the profile.", "type": "integer", "minimum": 1 },
         "routing": { "$ref": "#/$defs/routing" },
         "matching_ports": { "description": "Public port must equal local port.", "type": "boolean" },
-        "port_layout": { "$ref": "#/$defs/port_layout" },
         "outbound_via_tunnel": { "description": "Server's outbound traffic must leave through the tunnel.", "type": "boolean" },
         "outbound_exclude": { "type": "array", "items": { "$ref": "#/$defs/outbound_set" } },
         "user_ports": { "description": "Ports come from the tunnel; port entries then have port 0.", "type": "boolean" },
@@ -55,7 +53,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "name", "port", "count", "transport", "required", "validation", "probe",
+        "name", "port", "count", "transport", "required", "validation",
         "proxy_protocol", "udp_idle_seconds"
       ],
       "properties": {
@@ -65,18 +63,15 @@
         "transport": { "$ref": "#/$defs/transport" },
         "required": { "description": "Optional ports are off unless enabled on the tunnel.", "type": "boolean" },
         "validation": { "$ref": "#/$defs/validation" },
-        "probe": { "$ref": "#/$defs/probe" },
         "proxy_protocol": { "$ref": "#/$defs/proxy_protocol" },
         "udp_idle_seconds": { "type": ["integer", "null"], "minimum": 1 }
       }
     },
     "routing": { "type": "string", "enum": ["port", "minecraft-handshake", "bedrock-nethernet"] },
-    "port_layout": { "type": "string", "enum": ["independent", "fixed-offsets"] },
     "outbound_set": { "type": "string", "enum": ["steam-sdr", "playfab"] },
     "transport": { "type": "string", "enum": ["tcp", "udp"] },
     "proxy_protocol": { "type": "string", "enum": ["none", "v2"] },
     "join_address": { "type": "string", "enum": ["host", "host-port", "ip-port"] },
-    "validation": { "type": "string", "enum": ["none", "minecraft-java-handshake", "stun-binding", "custom-tcp", "not-web", "satisfactory", "fivem", "terraria", "starbound", "openttd", "veloren", "beammp", "vintage-story", "steam-a2s"] },
-    "probe": { "type": "string", "enum": ["none", "tcp-connect", "minecraft-java-status", "bedrock-join", "steam-a2s-info"] }
+    "validation": { "type": "string", "enum": ["none", "minecraft-java-handshake", "stun-binding", "custom-tcp", "not-web", "satisfactory", "fivem", "terraria", "starbound", "openttd", "veloren", "beammp", "vintage-story", "steam-a2s"] }
   }
 }

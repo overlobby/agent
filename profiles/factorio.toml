@@ -1,6 +1,5 @@
 # Factorio.
 # Covers games joined by address, not the public game listing.
-# No probe: none is known yet.
 schema = 1
 id = "factorio"
 name = "Factorio"

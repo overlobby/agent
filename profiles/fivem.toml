@@ -3,7 +3,7 @@
 schema = 1
 id = "fivem"
 name = "FiveM"
-revision = 3
+revision = 4
 sources = [
     "https://github.com/citizenfx/fivem/blob/master/code/components/net/src/NetLibrary.cpp",
     "https://docs.fivem.net/docs/server-manual/setting-up-a-server-vanilla/",
@@ -21,4 +21,3 @@ name = "data"
 port = 30120
 transport = "tcp"
 validation = "fivem"
-probe = "tcp-connect"

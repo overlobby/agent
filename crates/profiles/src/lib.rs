@@ -4,8 +4,7 @@
 //!   parsed with [`Profile::parse`], which also enforces
 //!   every schema rule.
 //! - [`builtin`]: every profile in the repo, embedded and validated at build
-//!   time, so binaries need no data files. [`Registry::load_dir`] loads a
-//!   directory instead (tests, tools).
+//!   time, so binaries need no data files.
 //! - [`minecraft`]: the parser of the Minecraft Java handshake.
 //! - [`export::to_json`]: the JSON form for the control plane; the
 //!   `profiles-export` binary prints it.
@@ -22,9 +21,9 @@ mod schema;
 #[cfg(test)]
 mod test_rng;
 
-pub use registry::{builtin, BundleRevision, Registry};
+pub use registry::{builtin, Registry};
 pub use schema::{
-    Error, Issue, Join, JoinAddress, OutboundSet, Port, PortLayout, Probe, Profile, ProxyProtocol,
+    Error, Issue, Join, JoinAddress, OutboundSet, Port, Profile, ProxyProtocol,
     Routing, Transport, Validator, Version, Warning, ADMIN_PORTS, ANY_GAME, MAX_ID_LEN, MAX_PORT_NAME_LEN,
     SCHEMA_VERSION, UDP_IDLE_MAX, UDP_IDLE_MIN,
 };
@@ -34,8 +33,6 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-
-    const REPO_PROFILES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../profiles");
 
     fn issues(text: &str) -> Vec<Issue> {
         match Profile::parse(text) {
@@ -63,10 +60,8 @@ mod tests {
     const TCP_25565: &str = "[[ports]]\nport = 25565\ntransport = \"tcp\"\n";
 
     #[test]
-    fn every_profile_in_the_repo_parses() {
-        let registry = Registry::load_dir(REPO_PROFILES).unwrap_or_else(|e| panic!("{e}"));
-        assert!(!registry.is_empty());
-        for profile in registry.profiles() {
+    fn every_profile_cites_its_sources_and_has_no_warnings() {
+        for profile in builtin().profiles() {
             assert!(!profile.ports.is_empty());
             assert_eq!(profile.warnings(), [], "{}", profile.id);
             assert!(
@@ -78,11 +73,8 @@ mod tests {
     }
 
     #[test]
-    fn builtin_matches_repo_directory() {
-        let dir = Registry::load_dir(REPO_PROFILES).unwrap();
+    fn builtin_has_the_games_sorted_by_id() {
         let builtin = builtin();
-        assert_eq!(builtin.profiles(), dir.profiles());
-        assert_eq!(builtin.revision(), dir.revision());
         for id in [
             "minecraft-java",
             "minecraft-bedrock",
@@ -168,11 +160,10 @@ mod tests {
         assert_eq!(port.count, 1);
         assert!(port.required);
         assert_eq!(
-            (port.validation, port.probe, port.proxy_protocol),
-            (Validator::None, Probe::None, ProxyProtocol::None)
+            (port.validation, port.proxy_protocol),
+            (Validator::None, ProxyProtocol::None)
         );
         assert_eq!(port.udp_idle, None);
-        assert_eq!(p.port_layout(), PortLayout::Independent);
 
         let bedrock = "id = \"minecraft-bedrock\"\nname = \"Minecraft: Bedrock Edition\"\nmatching_ports = true\n\n[[ports]]\nport = 19132\ntransport = \"udp\"\n";
         assert!(Profile::parse_file("minecraft-bedrock", bedrock).is_ok());
@@ -208,7 +199,6 @@ mod tests {
     fn unknown_names_are_rejected() {
         for (field, value) in [
             ("validation", "terraria-connect"),
-            ("probe", "magic"),
             ("transport", "sctp"),
             ("proxy_protocol", "v1"),
         ] {
@@ -393,9 +383,9 @@ mod tests {
     }
 
     #[test]
-    fn transport_rules_for_validators_and_probes() {
+    fn transport_rules_for_validators() {
         has(&with_ports("[[ports]]\nport = 1\ntransport = \"udp\"\nvalidation = \"minecraft-java-handshake\"\n"), |i| {
-            matches!(i, Issue::TransportMismatch { field: "validation", needs: Transport::Tcp, .. })
+            matches!(i, Issue::TransportMismatch { needs: Transport::Tcp, .. })
         });
         has(
             &with_ports(
@@ -405,16 +395,11 @@ mod tests {
                 matches!(
                     i,
                     Issue::TransportMismatch {
-                        field: "validation",
                         needs: Transport::Udp,
                         ..
                     }
                 )
             },
-        );
-        has(
-            &with_ports("[[ports]]\nport = 1\ntransport = \"udp\"\nprobe = \"tcp-connect\"\n"),
-            |i| matches!(i, Issue::TransportMismatch { field: "probe", .. }),
         );
         has(
             &with_ports("[[ports]]\nport = 1\ntransport = \"tcp\"\nudp_idle = \"30s\"\n"),
@@ -434,14 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn routing_and_layout_rules() {
-        has(
-            &format!(
-                "matching_ports = true\nport_layout = \"independent\"\n{}",
-                with_ports(TCP_25565)
-            ),
-            |i| *i == Issue::MatchingPortsWithIndependentLayout,
-        );
+    fn routing_rules() {
         let handshake =
             |ports: &str| format!("routing = \"minecraft-handshake\"\n{}", with_ports(ports));
         assert!(Profile::parse(&handshake(TCP_25565)).is_ok());
@@ -477,18 +455,6 @@ mod tests {
         // An optional UDP voice port next to the game port is fine.
         assert!(Profile::parse(&handshake(&format!("{TCP_25565}[[ports]]\nname = \"voice\"\nport = 24454\ntransport = \"udp\"\nrequired = false\n"))).is_ok());
 
-        let two = with_ports(&format!(
-            "{TCP_25565}[[ports]]\nname = \"query\"\nport = 25566\ntransport = \"udp\"\n"
-        ));
-        assert_eq!(
-            Profile::parse(&two).unwrap().port_layout(),
-            PortLayout::FixedOffsets
-        );
-        let two_independent = format!("port_layout = \"independent\"\n{two}");
-        assert_eq!(
-            Profile::parse(&two_independent).unwrap().port_layout(),
-            PortLayout::Independent
-        );
     }
 
     #[test]
@@ -657,42 +623,10 @@ mod tests {
         let r = Registry::from_files([("b", b.as_str()), ("a", a.as_str())]).unwrap();
         assert_eq!(r.ids().collect::<Vec<_>>(), ["a", "b"]);
 
-        // Order of input does not change the revision; content does.
-        let r2 = Registry::from_files([("a", a.as_str()), ("b", b.as_str())]).unwrap();
-        assert_eq!(r.revision(), r2.revision());
-        let b_changed = format!("{b}# comment\n");
-        let r3 = Registry::from_files([("a", a.as_str()), ("b", b_changed.as_str())]).unwrap();
-        assert_ne!(r.revision(), r3.revision());
-        // CRLF checkouts produce the same revision.
-        let a_crlf = a.replace('\n', "\r\n");
-        let r4 = Registry::from_files([("a", a_crlf.as_str()), ("b", b.as_str())]).unwrap();
-        assert_eq!(r.revision(), r4.revision());
-        assert_eq!(r.revision().to_string().len(), 32);
-
         let err = Registry::from_files([("a", a.as_str()), ("a", a.as_str())]).unwrap_err();
         assert!(matches!(err, Error::DuplicateId { .. }), "{err}");
         let err = Registry::from_files([("x", a.as_str())]).unwrap_err();
         assert!(err.to_string().starts_with("x.toml: "), "{err}");
-    }
-
-    #[test]
-    fn load_dir_errors_and_filtering() {
-        let base =
-            std::env::temp_dir().join(format!("overlobby-profiles-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(&base).unwrap();
-        std::fs::write(base.join("t.toml"), with_ports(TCP_25565)).unwrap();
-        std::fs::write(base.join("README.txt"), "ignored").unwrap();
-        let r = Registry::load_dir(&base).unwrap();
-        assert_eq!(r.ids().collect::<Vec<_>>(), ["t"]);
-
-        std::fs::write(base.join("u.toml"), "id = \"u\"\nname = \"U\"\nports = 3\n").unwrap();
-        let err = Registry::load_dir(&base).unwrap_err();
-        assert!(err.to_string().starts_with("u.toml: "), "{err}");
-        std::fs::remove_dir_all(&base).unwrap();
-
-        let err = Registry::load_dir(base.join("missing")).unwrap_err();
-        assert!(matches!(err, Error::Io { .. }), "{err}");
     }
 
     #[test]

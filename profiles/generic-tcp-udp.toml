@@ -5,7 +5,7 @@
 schema = 1
 id = "generic-tcp-udp"
 name = "Generic TCP + UDP"
-revision = 1
+revision = 2
 user_ports = true
 sources = ["not applicable: no game-specific facts; port chosen per tunnel"]
 
@@ -14,7 +14,6 @@ name = "game"
 port = 0
 transport = "tcp"
 validation = "custom-tcp"
-probe = "tcp-connect"
 
 [[ports]]
 name = "game-udp"

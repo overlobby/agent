@@ -2,7 +2,7 @@
 schema = 1
 id = "veloren"
 name = "Veloren"
-revision = 4
+revision = 5
 srv = "_veloren._tcp"
 sources = [
     "https://github.com/veloren/veloren/blob/master/client/src/lib.rs",
@@ -18,4 +18,3 @@ name = "game"
 port = 14004
 transport = "tcp"
 validation = "veloren"
-probe = "tcp-connect"

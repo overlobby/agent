@@ -108,17 +108,6 @@ impl<'a> Handshake<'a> {
             Cow::Borrowed(host)
         }
     }
-
-    /// Whether the hostname is an IP literal (`203.0.113.5`, `2001:db8::1`
-    /// or `[2001:db8::1]`) rather than a name the edge could route.
-    pub fn hostname_is_ip_literal(&self) -> bool {
-        let host = self.hostname();
-        let host = host
-            .strip_prefix('[')
-            .and_then(|h| h.strip_suffix(']'))
-            .unwrap_or(host);
-        host.parse::<std::net::IpAddr>().is_ok()
-    }
 }
 
 /// Outcome of [`parse_handshake`] when the input is not invalid.
@@ -513,22 +502,7 @@ mod tests {
             assert_eq!(parse_ok(&frame).hostname(), host, "{address:?}");
         }
         let frame = encode_handshake(778, "203.0.113.5?_id=me", 25565, Intent::Status);
-        assert!(parse_ok(&frame).hostname_is_ip_literal());
-    }
-
-    #[test]
-    fn ip_literals() {
-        for addr in [
-            "203.0.113.5",
-            "2001:db8::1",
-            "[2001:db8::1]",
-            "203.0.113.5.",
-        ] {
-            let frame = encode_handshake(767, addr, 25565, Intent::Login);
-            assert!(parse_ok(&frame).hostname_is_ip_literal(), "{addr}");
-        }
-        let frame = encode_handshake(767, "mc.example.com", 25565, Intent::Login);
-        assert!(!parse_ok(&frame).hostname_is_ip_literal());
+        assert_eq!(parse_ok(&frame).hostname(), "203.0.113.5");
     }
 
     #[test]
@@ -706,11 +680,7 @@ mod tests {
         if let Ok(Parsed::Handshake(h)) = full {
             assert!(h.frame_len <= buf.len());
             assert!(h.frame_len <= MAX_FRAME_BODY + 3);
-            let _ = (
-                h.hostname(),
-                h.normalized_hostname(),
-                h.hostname_is_ip_literal(),
-            );
+            let _ = (h.hostname(), h.normalized_hostname());
         }
     }
 

@@ -1,24 +1,21 @@
 //! JSON export of a registry for the TypeScript control plane, so that it
 //! never parses the TOML itself (4.5.2).
 //!
-//! The shape is described by [`JSON_SCHEMA`]
-//! (`crates/profiles/schema/profiles-export.schema.json`). Field names are
+//! The shape is described by `crates/profiles/schema/profiles-export.schema.json`. Field names are
 //! stable within an [`EXPORT_FORMAT`]; removing or renaming a field, or
 //! changing its meaning, bumps it. Unlike the TOML, every field is present
 //! (no omitted defaults) and defaults are resolved:
 //!
 //! ```text
 //! {
-//!   "format": 1,                       // EXPORT_FORMAT
+//!   "format": 2,                       // EXPORT_FORMAT
 //!   "schema_version": 1,               // newest profile schema of the exporter
-//!   "bundle_revision": "<32 hex>",     // Registry::revision
 //!   "profiles": [                      // sorted by id
 //!     {
 //!       "id", "name": string,
 //!       "schema", "revision": integer,
 //!       "routing": "port" | "minecraft-handshake" | "bedrock-nethernet",
 //!       "matching_ports": bool,
-//!       "port_layout": "independent" | "fixed-offsets",   // resolved
 //!       "outbound_via_tunnel": bool,
 //!       "outbound_exclude": ["steam-sdr" | "playfab"],
 //!       "user_ports": bool,
@@ -31,7 +28,7 @@
 //!       "min_agent", "min_edge": "MAJOR.MINOR.PATCH" | null,
 //!       "ports": [ { "name": string, "port": integer (0 = user-chosen),
 //!                    "count": integer, "transport": "tcp" | "udp",
-//!                    "required": bool, "validation": string, "probe": string,
+//!                    "required": bool, "validation": string,
 //!                    "proxy_protocol": "none" | "v2",
 //!                    "udp_idle_seconds": integer | null } ]
 //!     }
@@ -43,21 +40,21 @@ use serde::Serialize;
 
 use crate::registry::Registry;
 use crate::schema::{
-    Error, Join, JoinAddress, OutboundSet, Port, PortLayout, Probe, Profile, ProxyProtocol,
+    Error, Join, JoinAddress, OutboundSet, Port, Profile, ProxyProtocol,
     Routing, Transport, Validator, SCHEMA_VERSION,
 };
 
 /// Version of the JSON export shape.
-pub const EXPORT_FORMAT: u32 = 1;
+pub const EXPORT_FORMAT: u32 = 2;
 
 /// JSON Schema (draft 2020-12) of the export.
-pub const JSON_SCHEMA: &str = include_str!("../schema/profiles-export.schema.json");
+#[cfg(test)]
+const JSON_SCHEMA: &str = include_str!("../schema/profiles-export.schema.json");
 
 #[derive(Serialize)]
 struct ExportDoc<'a> {
     format: u32,
     schema_version: u16,
-    bundle_revision: String,
     profiles: Vec<ExportProfile<'a>>,
 }
 
@@ -69,7 +66,6 @@ struct ExportProfile<'a> {
     revision: u32,
     routing: Routing,
     matching_ports: bool,
-    port_layout: PortLayout,
     outbound_via_tunnel: bool,
     outbound_exclude: &'a [OutboundSet],
     user_ports: bool,
@@ -98,7 +94,6 @@ struct ExportPort<'a> {
     transport: Transport,
     required: bool,
     validation: Validator,
-    probe: Probe,
     proxy_protocol: ProxyProtocol,
     udp_idle_seconds: Option<u64>,
 }
@@ -112,7 +107,6 @@ impl<'a> ExportProfile<'a> {
             revision: p.revision,
             routing: p.routing,
             matching_ports: p.matching_ports,
-            port_layout: p.port_layout(),
             outbound_via_tunnel: p.outbound_via_tunnel,
             outbound_exclude: &p.outbound_exclude,
             user_ports: p.user_ports,
@@ -141,7 +135,6 @@ impl<'a> ExportPort<'a> {
             transport: p.transport,
             required: p.required,
             validation: p.validation,
-            probe: p.probe,
             proxy_protocol: p.proxy_protocol,
             udp_idle_seconds: p.udp_idle.map(|d| d.as_secs()),
         }
@@ -154,7 +147,6 @@ pub fn to_json(registry: &Registry) -> Result<String, Error> {
     let doc = ExportDoc {
         format: EXPORT_FORMAT,
         schema_version: SCHEMA_VERSION,
-        bundle_revision: registry.revision().to_string(),
         profiles: registry.profiles().iter().map(ExportProfile::new).collect(),
     };
     let mut json = serde_json::to_string_pretty(&doc).map_err(|e| Error::Export(e.to_string()))?;
@@ -276,7 +268,6 @@ mod tests {
         transport = "udp"
         udp_idle = "2m"
         validation = "stun-binding"
-        probe = "steam-a2s-info"
         proxy_protocol = "v2"
         [[ports]]
         name = "query"
@@ -292,9 +283,7 @@ mod tests {
         validate(&json).unwrap();
         let v: Value = serde_json::from_str(&json).unwrap();
         let p = &v["profiles"][0];
-        assert_eq!(v["format"], 1);
-        assert_eq!(v["bundle_revision"].as_str().unwrap().len(), 32);
-        assert_eq!(p["port_layout"], "fixed-offsets");
+        assert_eq!(v["format"], EXPORT_FORMAT);
         assert_eq!(
             p["outbound_exclude"],
             serde_json::json!(["playfab", "steam-sdr"])
@@ -349,10 +338,6 @@ mod tests {
                 ]),
             ),
             (
-                "port_layout",
-                values(&[PortLayout::Independent, PortLayout::FixedOffsets]),
-            ),
-            (
                 "outbound_set",
                 values(&[OutboundSet::SteamSdr, OutboundSet::Playfab]),
             ),
@@ -382,16 +367,6 @@ mod tests {
                     Validator::Beammp,
                     Validator::VintageStory,
                     Validator::SteamA2s,
-                ]),
-            ),
-            (
-                "probe",
-                values(&[
-                    Probe::None,
-                    Probe::TcpConnect,
-                    Probe::MinecraftJavaStatus,
-                    Probe::BedrockJoin,
-                    Probe::SteamA2sInfo,
                 ]),
             ),
         ];

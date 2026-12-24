@@ -1,12 +1,8 @@
 //! Embeds every `profiles/*.toml` file into the crate and validates each one,
 //! so a binary can never ship a profile it cannot load.
-//!
-//! The directory defaults to the repo's `/profiles`; set
-//! `OVERLOBBY_PROFILES_DIR` to build from elsewhere (for example when this
-//! crate is built outside the monorepo).
 
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::{env, fs, process};
 
 #[allow(dead_code)]
@@ -23,16 +19,10 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    println!("cargo::rerun-if-env-changed=OVERLOBBY_PROFILES_DIR");
     println!("cargo::rerun-if-changed=src/schema.rs");
 
-    let dir = match env::var_os("OVERLOBBY_PROFILES_DIR") {
-        Some(dir) => PathBuf::from(dir),
-        None => {
-            let manifest = env::var_os("CARGO_MANIFEST_DIR").ok_or("CARGO_MANIFEST_DIR not set")?;
-            Path::new(&manifest).join("../../profiles")
-        }
-    };
+    let manifest = env::var_os("CARGO_MANIFEST_DIR").ok_or("CARGO_MANIFEST_DIR not set")?;
+    let dir = Path::new(&manifest).join("../../profiles");
     let dir = dir
         .canonicalize()
         .map_err(|e| format!("profile directory {}: {e}", dir.display()))?;

@@ -6,7 +6,7 @@
 schema = 1
 id = "minecraft-bedrock"
 name = "Minecraft: Bedrock Edition"
-revision = 4
+revision = 5
 routing = "bedrock-nethernet"
 sources = [
     "https://mojang.github.io/bedrock-protocol-docs/guides/nether-net-onboarding-guide/",
@@ -21,7 +21,6 @@ address = "host"
 name = "game"
 port = 19132
 transport = "tcp"
-probe = "bedrock-join"
 
 [[ports]]
 name = "play"

@@ -4,7 +4,7 @@
 schema = 1
 id = "generic-tcp"
 name = "Generic TCP"
-revision = 3
+revision = 4
 user_ports = true
 sources = ["not applicable: no game-specific facts; port chosen per tunnel"]
 
@@ -13,4 +13,3 @@ name = "game"
 port = 0
 transport = "tcp"
 validation = "custom-tcp"
-probe = "tcp-connect"

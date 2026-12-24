@@ -3,7 +3,7 @@
 schema = 1
 id = "openttd"
 name = "OpenTTD"
-revision = 3
+revision = 4
 sources = [
     "https://github.com/OpenTTD/OpenTTD/blob/master/src/network/core/tcp_game.h",
     "https://github.com/OpenTTD/OpenTTD/blob/master/docs/multiplayer.md",
@@ -18,4 +18,3 @@ name = "game"
 port = 3979
 transport = "tcp"
 validation = "openttd"
-probe = "tcp-connect"

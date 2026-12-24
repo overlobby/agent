@@ -6,7 +6,7 @@
 schema = 1
 id = "minecraft-java"
 name = "Minecraft: Java Edition"
-revision = 3
+revision = 4
 routing = "minecraft-handshake"
 srv = "_minecraft._tcp"
 sources = [
@@ -24,4 +24,3 @@ name = "game"
 port = 25565
 transport = "tcp"
 validation = "minecraft-java-handshake"
-probe = "minecraft-java-status"
