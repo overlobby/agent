@@ -2160,6 +2160,7 @@ dependencies = [
  "anyhow",
  "embed-resource",
  "overlobby-agent",
+ "serde_json",
  "tao",
  "tracing",
  "tray-icon",

@@ -13,6 +13,7 @@ path = "src/main.rs"
 [target.'cfg(windows)'.dependencies]
 overlobby-agent = { path = "../agent" }
 anyhow.workspace = true
+serde_json = "1.0.157"
 tracing = "0.1.44"
 # The window and its event loop, the system's WebView2 inside it, and the
 # tray icon. No browser engine is shipped.

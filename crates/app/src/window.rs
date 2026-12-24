@@ -358,31 +358,8 @@ impl Kept {
 
     /// The settings as a JavaScript array of `[key, value]` pairs.
     pub fn script(&self) -> String {
-        let pairs: Vec<String> = self
-            .items
-            .iter()
-            .map(|(k, v)| format!("[{},{}]", js_string(k), js_string(v)))
-            .collect();
-        format!("[{}]", pairs.join(","))
+        serde_json::json!(self.items.iter().collect::<Vec<_>>()).to_string()
     }
-}
-
-/// `s` as a JavaScript string literal.
-fn js_string(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            c if c < ' ' || c == '\u{2028}' || c == '\u{2029}' => {
-                out.push_str(&format!("\\u{:04x}", u32::from(c)));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
 }
 
 /// The origin of a link to the agent's page, `http://127.0.0.1:<port>/`, if
@@ -490,13 +467,14 @@ mod tests {
         assert!(!may_keep("other", "dark"));
         assert!(!may_keep("overlobby.x", "a\nb"));
         assert!(!may_keep("overlobby.x", &"a".repeat(KEPT_VALUE_MAX + 1)));
-        assert_eq!(js_string("a\"b\\c\u{2028}\u{1}"), r#""a\"b\\c\u2028\u0001""#);
         let dir = std::env::temp_dir().join(format!("overlobby-kept-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut k = Kept::load(&dir);
         k.set("overlobby.theme".into(), Some("light".into()));
         k.set("overlobby.bad".into(), Some("a\tb".into()));
         assert_eq!(Kept::load(&dir).script(), r#"[["overlobby.theme","light"]]"#);
+        k.set("overlobby.theme".into(), Some("\"\\".into()));
+        assert_eq!(k.script(), r#"[["overlobby.theme","\"\\"]]"#);
         k.set("overlobby.theme".into(), None);
         assert_eq!(Kept::load(&dir).script(), "[]");
         std::fs::remove_dir_all(&dir).unwrap();
