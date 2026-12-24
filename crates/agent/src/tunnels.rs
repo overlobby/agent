@@ -80,18 +80,12 @@ impl Pin {
         }
     }
 
-    /// What a tunnel's views (as the app shows them) expose, for saving
-    /// with the port the host chose (`local/port.rs`).
+    /// What a tunnel's views expose: the ports a local target is confirmed
+    /// for, in the running agent and saved with it (`local/port.rs`).
     pub fn of(views: &[&TunnelView]) -> Self {
-        let first = views.iter().filter(|v| !v.hostname_routed && !v.extra).filter_map(|v| v.public_port()).min();
         let mut pin = Self::default();
-        for v in views.iter().filter(|v| !v.extra) {
-            let proto = if v.proto == "tcp" { PROTO_TCP } else { PROTO_UDP };
-            let end = match (v.hostname_routed, v.public_port(), first) {
-                (false, Some(p), Some(f)) => u32::from(p.saturating_sub(f)) + u32::from(v.port_count.max(1)),
-                _ => 1,
-            };
-            pin.widen(proto, end);
+        for (v, ports) in reach(views) {
+            pin.widen(if v.proto == "tcp" { PROTO_TCP } else { PROTO_UDP }, ports);
         }
         pin
     }
@@ -267,7 +261,7 @@ impl Table {
     /// of a host it already had stays; another name is left to resolve. The
     /// ports the tunnel has now are what the host confirmed with it.
     pub fn set_local(&mut self, id: u64, target: LocalTarget) -> Option<LocalTarget> {
-        let pin = self.shape(id);
+        let pin = Pin::of(&self.describe().iter().filter(|v| v.tunnel_id == id).collect::<Vec<_>>());
         let l = self.locals.entry(id).or_default();
         if l.target.as_ref().is_none_or(|t| t.host != target.host) {
             let game_host = self.game_host.as_ref().filter(|h| h.name == target.host);
@@ -280,16 +274,6 @@ impl Table {
     /// Sets the local port of one of a tunnel's extra ports.
     pub fn set_extra(&mut self, id: u64, profile: &str, port: u16) {
         self.locals.entry(id).or_default().extras.insert(profile.into(), port);
-    }
-
-    /// The ports tunnel `id` exposes in the list now, from its first one.
-    pub fn shape(&self, id: u64) -> Pin {
-        let mut pin = Pin::default();
-        for e in self.list.endpoints.iter().filter(|e| e.tunnel_id == id && !e.is_extra()) {
-            let end = if e.is_hostname_routed() { 1 } else { self.offset_from_first(e) + u32::from(e.port_count.max(1)) };
-            pin.widen(e.proto, end);
-        }
-        pin
     }
 
     pub fn set_proxy(&mut self, id: u64, to: ProxySetting) {
@@ -501,11 +485,20 @@ pub struct TunnelView {
     pub note: Option<String>,
 }
 
+/// A tunnel's own views, each with how many ports there are from the tunnel's
+/// first public port to its last one.
+fn reach<'a>(views: &'a [&TunnelView]) -> impl Iterator<Item = (&'a TunnelView, u32)> {
+    let own = || views.iter().filter(|v| !v.extra);
+    let first = own().filter(|v| !v.hostname_routed).filter_map(|v| v.public_port()).min();
+    own().map(move |v| match (v.hostname_routed, v.public_port(), first) {
+        (false, Some(p), Some(f)) => (*v, u32::from(p.saturating_sub(f)) + u32::from(v.port_count.max(1))),
+        _ => (*v, 1),
+    })
+}
+
 /// How many ports a tunnel's views span, counted from its first public port.
 pub fn port_span(views: &[&TunnelView]) -> u16 {
-    let own = || views.iter().filter(|v| !v.hostname_routed && !v.extra).filter_map(|v| Some((v.public_port()?, v.port_count.max(1))));
-    let last = own().map(|(p, n)| p.saturating_add(n - 1)).max();
-    last.zip(own().map(|(p, _)| p).min()).map_or(1, |(last, first)| last.saturating_sub(first).saturating_add(1))
+    reach(views).map(|(_, n)| u16::try_from(n).unwrap_or(u16::MAX)).max().unwrap_or(1)
 }
 
 impl TunnelView {
@@ -791,27 +784,15 @@ mod tests {
         let views = t.describe();
         let of = |id| views.iter().filter(|v| v.tunnel_id == id).collect::<Vec<_>>();
         assert_eq!(Pin::of(&of(7)), Pin { tcp: 2, udp: 2 });
-        assert_eq!(Pin::of(&of(7)), t.shape(7));
         assert_eq!(Pin::of(&of(8)), Pin { tcp: 0, udp: MAX_LOCAL_PORTS });
     }
 
     #[test]
     fn a_port_span_does_not_overflow() {
         let v = |public: &str, port_count| TunnelView {
-            tunnel_id: 1,
-            proto: "udp".into(),
             public: Some(public.into()),
             port_count,
-            hostname_routed: false,
-            label: String::new(),
-            domain: String::new(),
-            profile: String::new(),
-            mesh: false,
-            proxy_v2_hint: false,
-            proxy: ProxyProtocol::Off,
-            extra: false,
-            local: None,
-            note: None,
+            ..TunnelView::default()
         };
         let (a, b) = (v("1.2.3.4:0", 65535), v("1.2.3.4:65535", 1));
         assert_eq!(port_span(&[&a, &b]), u16::MAX);
