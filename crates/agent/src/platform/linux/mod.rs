@@ -7,15 +7,6 @@ pub mod privileges;
 pub mod tun;
 pub mod udp;
 
-/// The Linux platform (one implementation per OS).
-pub struct Current;
-
-impl super::Platform for Current {
-    fn per_player_loopback(&self) -> bool {
-        true
-    }
-}
-
 /// Ports with a listening TCP socket or a UDP socket, from /proc/net.
 pub fn listening_ports() -> Option<Vec<super::Listening>> {
     let mut out = Vec::new();

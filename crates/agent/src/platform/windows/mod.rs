@@ -9,17 +9,6 @@ pub mod service;
 pub mod sessions;
 pub mod udp;
 
-
-pub struct Current;
-
-impl super::Platform for Current {
-    /// Windows treats all of 127.0.0.0/8 as loopback and
-    /// lets a socket bind any of it (checked by `per_player_loopback_works`).
-    fn per_player_loopback(&self) -> bool {
-        true
-    }
-}
-
 /// One of the system's socket tables: the size of a row and where its port
 /// is, in 32-bit words (iphlpapi.h). `None` when the system refuses.
 fn port_table(tcp: bool, family: u16, row: usize, port_at: usize) -> Option<Vec<u16>> {
@@ -175,6 +164,8 @@ mod tests {
     use std::net::Ipv4Addr;
     use std::net::{SocketAddrV4, UdpSocket};
 
+    /// Windows treats all of 127.0.0.0/8 as loopback and lets a socket bind
+    /// any of it, which `per_player_loopback` needs.
     #[test]
     fn per_player_loopback_works() {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();

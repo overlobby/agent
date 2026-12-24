@@ -552,7 +552,7 @@ async fn run_async(s: Setup) -> anyhow::Result<()> {
     let mut core = Relay::new(
         table,
         relay::Options {
-            per_player_loopback: crate::platform::Platform::per_player_loopback(&crate::platform::Current),
+            per_player_loopback: true,
             max_udp_per_tunnel: s.cfg.relay.max_udp_flows_per_tunnel,
             max_udp_per_player: s.cfg.relay.max_udp_per_player,
             max_tcp_per_tunnel: s.cfg.relay.max_tcp_per_tunnel,

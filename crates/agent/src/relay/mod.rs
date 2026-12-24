@@ -193,6 +193,7 @@ pub struct Counters {
 }
 
 pub struct Options {
+    /// Each player reaches the game server from a 127.x address of their own.
     pub per_player_loopback: bool,
     pub max_udp_per_tunnel: usize,
     pub max_udp_per_player: usize,
