@@ -519,6 +519,8 @@ pub(crate) fn run(a: RunArgs, paths: Paths, mut cfg: Config, start: Start) -> an
     let trusted = poplist::trusted_keys(&trusted_text)?;
     let mut warnings = Vec::new();
     let (selection, candidates, pop_list) = if !a.edge.is_empty() || !a.pop_key.is_empty() {
+        // A list from a mirror would replace the PoPs given here.
+        cfg.poplist.mirrors.clear();
         (Selection::Direct, direct_candidates(&a.edge, &a.pop_key)?, None)
     } else {
         match load_pop_list(&a, &cfg, &paths, &trusted) {

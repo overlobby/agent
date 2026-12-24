@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
+use overlobby_agent::embed;
 use tao::dpi::LogicalSize;
 use tao::event_loop::EventLoopWindowTarget;
 use tao::platform::windows::{IconExtWindows, WindowExtWindows};
@@ -245,7 +246,7 @@ impl AppWindow {
     /// Shows the agent's page. `link` works once, and must be exactly what
     /// the agent makes: its origin is the only one the window will show.
     pub fn load(&self, link: &str) {
-        let Some(origin) = origin_of(link) else {
+        let Some((port, _)) = embed::parse_link(link) else {
             tracing::error!("not showing an unexpected app link");
             self.say(
                 "Overlobby can’t open",
@@ -253,7 +254,8 @@ impl AppWindow {
             );
             return;
         };
-        *self.origin.lock().unwrap_or_else(|p| p.into_inner()) = Some(origin);
+        *self.origin.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some(format!("http://127.0.0.1:{port}/"));
         if let Err(e) = self.view.load_url(link) {
             tracing::error!("cannot show the app page: {e}");
         }
@@ -362,24 +364,6 @@ impl Kept {
     }
 }
 
-/// The origin of a link to the agent's page, `http://127.0.0.1:<port>/`, if
-/// the link is exactly `http://127.0.0.1:<port>/#ticket=<64 lowercase hex>`.
-fn origin_of(link: &str) -> Option<String> {
-    let (port, ticket) = link
-        .strip_prefix("http://127.0.0.1:")?
-        .split_once("/#ticket=")?;
-    let port_ok = !port.is_empty()
-        && port.len() <= 5
-        && !port.starts_with('0')
-        && port.bytes().all(|b| b.is_ascii_digit());
-    let ticket_ok = ticket.len() == 64
-        && ticket
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-    let port: u16 = port.parse().ok().filter(|_| port_ok && ticket_ok)?;
-    Some(format!("http://127.0.0.1:{port}/"))
-}
-
 /// The agent's page, or our own messages (which load as about:/data: pages).
 fn may_show(url: &str, origin: Option<&str>) -> bool {
     url == "about:blank"
@@ -424,32 +408,6 @@ mod tests {
             assert!(!may_show(other, o), "{other}");
         }
         assert!(!may_show("http://127.0.0.1:47844/", None));
-    }
-
-    #[test]
-    fn only_exact_links_give_an_origin() {
-        let t = "0123456789abcdef".repeat(4);
-        assert_eq!(
-            origin_of(&format!("http://127.0.0.1:47844/#ticket={t}")).as_deref(),
-            Some("http://127.0.0.1:47844/")
-        );
-        for bad in [
-            format!("http://127.0.0.1:1@evil.example/#ticket={t}"),
-            format!("http://127.0.0.1:47844@evil.example/#ticket={t}"),
-            format!("http://127.0.0.1:47844.evil.example/#ticket={t}"),
-            format!("http://127.0.0.1:47844/x#ticket={t}"),
-            format!("http://127.0.0.1:47844/#ticket={t}x"),
-            format!("http://127.0.0.1:47844/#ticket={}", t.to_uppercase()),
-            format!("http://127.0.0.1:47844/#ticket={}", &t[1..]),
-            format!("http://127.0.0.1:65536/#ticket={t}"),
-            format!("http://127.0.0.1:047844/#ticket={t}"),
-            format!("http://127.0.0.1:/#ticket={t}"),
-            format!("http://localhost:47844/#ticket={t}"),
-            format!("https://127.0.0.1:47844/#ticket={t}"),
-            format!(" http://127.0.0.1:47844/#ticket={t}"),
-        ] {
-            assert_eq!(origin_of(&bad), None, "{bad}");
-        }
     }
 
     #[test]

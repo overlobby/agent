@@ -81,8 +81,7 @@ struct App {
 /// Tells the user about a problem that leaves no window to show it in.
 fn alert(text: &str) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
-    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (text, title) = (wide(text), wide("Overlobby"));
+    let (text, title) = (embed::security::wide(text), embed::security::wide("Overlobby"));
     // SAFETY: both strings are NUL-terminated and outlive the call.
     unsafe {
         MessageBoxW(

@@ -196,30 +196,8 @@ fn install(user: Option<String>, from: Option<PathBuf>, boost: Choice, updates: 
         args.extend(["--user".into(), u.into()]);
     }
     let account = format!(r"NT SERVICE\{}", names::SERVICE);
-    let info = ServiceInfo {
-        name: names::SERVICE.into(),
-        display_name: names::SERVICE_DISPLAY.into(),
-        service_type: ServiceType::OWN_PROCESS,
-        start_type: ServiceStartType::AutoStart,
-        error_control: ServiceErrorControl::Normal,
-        executable_path: exe.clone(),
-        launch_arguments: args,
-        dependencies: vec![],
-        account_name: Some(account.clone().into()),
-        account_password: None,
-    };
     let is_new = !scm::installed();
-    let service = if is_new {
-        ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT | ServiceManagerAccess::CREATE_SERVICE)
-            .and_then(|m| m.create_service(&info, ServiceAccess::ALL_ACCESS))
-            .context("cannot create the service")?
-    } else {
-        scm::stop()?;
-        scm::wait_for(names::SERVICE, State::Stopped, STOP_LIMIT)?;
-        let s = scm::open(names::SERVICE, ServiceAccess::ALL_ACCESS).context("cannot open the service")?;
-        s.change_config(&info).context("cannot change the service")?;
-        s
-    };
+    let service = create_or_change(names::SERVICE, names::SERVICE_DISPLAY, &exe, args, Some(&account))?;
     let r = set_up(&service, &account, user.as_deref(), &old);
     if r.is_err() && is_new {
         let _ = service.delete();
@@ -251,6 +229,33 @@ fn install(user: Option<String>, from: Option<PathBuf>, boost: Choice, updates: 
     Ok(())
 }
 
+/// Creates a service that starts with Windows. If it is there already, stops
+/// it and gives it these settings.
+fn create_or_change(name: &str, display: &str, exe: &Path, args: Vec<OsString>, account: Option<&str>) -> anyhow::Result<Service> {
+    let info = ServiceInfo {
+        name: name.into(),
+        display_name: display.into(),
+        service_type: ServiceType::OWN_PROCESS,
+        start_type: ServiceStartType::AutoStart,
+        error_control: ServiceErrorControl::Normal,
+        executable_path: exe.into(),
+        launch_arguments: args,
+        dependencies: vec![],
+        account_name: account.map(Into::into),
+        account_password: None,
+    };
+    if !scm::is_installed(name) {
+        return ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT | ServiceManagerAccess::CREATE_SERVICE)
+            .and_then(|m| m.create_service(&info, ServiceAccess::ALL_ACCESS))
+            .context("cannot create the service");
+    }
+    scm::stop_service(name)?;
+    scm::wait_for(name, State::Stopped, STOP_LIMIT)?;
+    let s = scm::open(name, ServiceAccess::ALL_ACCESS).context("cannot open the service")?;
+    s.change_config(&info).context("cannot change the service")?;
+    Ok(s)
+}
+
 /// Who installed it before. Only an administrator can have written it.
 fn installed_by(paths: &Paths) -> Option<String> {
     check_folder(&paths.state.with_file_name("")).ok()?;
@@ -263,30 +268,9 @@ fn install_boost(exe: &Path, user: Option<&str>) -> anyhow::Result<()> {
     if !exe.with_file_name("wintun.dll").is_file() {
         bail!("wintun.dll is not next to {}", exe.display());
     }
-    let info = ServiceInfo {
-        name: names::BOOST_SERVICE.into(),
-        display_name: names::BOOST_DISPLAY.into(),
-        service_type: ServiceType::OWN_PROCESS,
-        start_type: ServiceStartType::AutoStart,
-        error_control: ServiceErrorControl::Normal,
-        executable_path: exe.into(),
-        launch_arguments: vec!["service".into(), "run-boost".into()],
-        dependencies: vec![],
-        // The system's account.
-        account_name: None,
-        account_password: None,
-    };
-    let service = if scm::is_installed(names::BOOST_SERVICE) {
-        scm::stop_service(names::BOOST_SERVICE)?;
-        scm::wait_for(names::BOOST_SERVICE, State::Stopped, STOP_LIMIT)?;
-        let s = scm::open(names::BOOST_SERVICE, ServiceAccess::ALL_ACCESS).context("cannot open the service")?;
-        s.change_config(&info).context("cannot change the service")?;
-        s
-    } else {
-        ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT | ServiceManagerAccess::CREATE_SERVICE)
-            .and_then(|m| m.create_service(&info, ServiceAccess::ALL_ACCESS))
-            .context("cannot create the service")?
-    };
+    let args = vec!["service".into(), "run-boost".into()];
+    // The system's account.
+    let service = create_or_change(names::BOOST_SERVICE, names::BOOST_DISPLAY, exe, args, None)?;
     configure(&service, names::BOOST_DESCRIPTION, user)?;
     scm::start_service(names::BOOST_SERVICE)
 }

@@ -166,49 +166,7 @@ pub fn server_pid(client: &std::fs::File) -> io::Result<u32> {
 /// agent run as the user is trusted only when it is this user's.
 pub fn served_by_this_user(client: &std::fs::File) -> io::Result<bool> {
     let pid = server_pid(client)?;
-    Ok(process_user_sid(pid)? == super::security::user_sid()?)
-}
-
-/// The SID of the user process `pid` runs as, as text.
-fn process_user_sid(pid: u32) -> io::Result<String> {
-    use std::ptr::null_mut;
-    use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, HANDLE};
-    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
-    use windows_sys::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
-    use windows_sys::Win32::System::Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
-    // SAFETY: every pointer is valid for the call it is passed to; each handle
-    // and the returned string are released once.
-    unsafe {
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if process.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        let mut token: HANDLE = null_mut();
-        let opened = OpenProcessToken(process, TOKEN_QUERY, &mut token);
-        let err = io::Error::last_os_error();
-        CloseHandle(process);
-        if opened == 0 {
-            return Err(err);
-        }
-        // TOKEN_USER plus the largest SID is well under this; u64 keeps it aligned.
-        let mut buf = [0u64; 32];
-        let mut len = 0;
-        let ok = GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), std::mem::size_of_val(&buf) as u32, &mut len);
-        let err = io::Error::last_os_error();
-        CloseHandle(token);
-        if ok == 0 {
-            return Err(err);
-        }
-        let user = &*buf.as_ptr().cast::<TOKEN_USER>();
-        let mut text: *mut u16 = null_mut();
-        if ConvertSidToStringSidW(user.User.Sid, &mut text) == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let n = (0..).take_while(|i| *text.add(*i) != 0).count();
-        let sid = String::from_utf16_lossy(std::slice::from_raw_parts(text, n));
-        LocalFree(text.cast());
-        Ok(sid)
-    }
+    Ok(super::security::process_user_sid(pid)? == super::security::user_sid()?)
 }
 
 #[cfg(test)]

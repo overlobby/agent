@@ -124,6 +124,11 @@ pub fn app_link() -> anyhow::Result<String> {
     crate::local::open::one_time_link(&Paths::defaults())
 }
 
+/// The parts of a link that [`app_link`] could have made.
+pub use crate::local::open::parse_link;
+/// The desktop app allows its user alone to reach it, as the agent does.
+pub use crate::platform::windows::security;
+
 /// Where the desktop app may keep its own files (window data, logs).
 pub fn data_dir() -> PathBuf {
     let p = Paths::user();

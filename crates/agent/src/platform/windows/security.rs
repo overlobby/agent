@@ -16,7 +16,9 @@ use windows_sys::Win32::Security::{
     PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
 };
 use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows_sys::Win32::System::Threading::{
+    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+};
 use windows_sys::Win32::UI::Shell::IsUserAnAdmin;
 
 /// `s` as NUL-terminated UTF-16.
@@ -27,11 +29,32 @@ pub fn wide(s: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
 
 /// The SID of the user this process runs as, as text (`S-1-5-21-...`).
 pub fn user_sid() -> io::Result<String> {
+    // SAFETY: the pseudo handle of this process is always valid.
+    unsafe { sid_of(GetCurrentProcess()) }
+}
+
+/// The SID of the user process `pid` runs as, as text.
+pub fn process_user_sid(pid: u32) -> io::Result<String> {
+    // SAFETY: the handle is open while it is used, and closed once.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let sid = sid_of(process);
+        CloseHandle(process);
+        sid
+    }
+}
+
+/// # Safety
+/// `process` must be a process handle that may be asked for its token.
+unsafe fn sid_of(process: HANDLE) -> io::Result<String> {
     // SAFETY: every pointer is valid for the call it is passed to; the token
-    // handle and the returned string are released once.
+    // handle is released once.
     unsafe {
         let mut token: HANDLE = null_mut();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+        if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
             return Err(io::Error::last_os_error());
         }
         // TOKEN_USER plus the largest SID is well under this; u64 keeps it aligned.

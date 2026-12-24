@@ -282,6 +282,7 @@ mod tests {
             format!("http://127.0.0.1:47844/#ticket={}", &t[1..]),
             format!("http://127.0.0.1:65536/#ticket={t}"),
             format!("http://127.0.0.1:0/#ticket={t}"),
+            format!("http://127.0.0.1:047844/#ticket={t}"),
             format!("http://127.0.0.1:+1/#ticket={t}"),
             format!("http://127.0.0.1:/#ticket={t}"),
             format!("http://localhost:47844/#ticket={t}"),

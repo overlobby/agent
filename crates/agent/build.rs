@@ -61,15 +61,12 @@ fn main() {
     }
 
     files.sort();
-    let mut total = 0u64;
-    files.retain(|(_, p)| {
-        total += std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
-        total <= MAX_TOTAL
-    });
-    files.truncate(MAX_FILES);
-    if !files.is_empty() && !files.iter().any(|(r, _)| r == "/index.html") {
-        files.clear();
-    }
+    let total: u64 = files.iter().map(|(_, p)| std::fs::metadata(p).map_or(0, |m| m.len())).sum();
+    assert!(
+        files.len() <= MAX_FILES && total <= MAX_TOTAL,
+        "the built app has {} files and {total} bytes; more than {MAX_FILES} files or {MAX_TOTAL} bytes is a mistake",
+        files.len()
+    );
 
     let mut src = String::new();
     let _ = writeln!(src, "/// Whether the built app was found at build time.");
