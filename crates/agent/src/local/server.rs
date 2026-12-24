@@ -415,7 +415,33 @@ async fn snapshot(ctx: &Ctx) -> Result<Snapshot, Resp> {
     ctx.source
         .snapshot()
         .await
-        .ok_or_else(|| error(StatusCode::SERVICE_UNAVAILABLE, "stopping", "Overlobby is stopping."))
+        .ok_or_else(stopping)
+}
+
+fn stopping() -> Resp {
+    error(StatusCode::SERVICE_UNAVAILABLE, "stopping", "Overlobby is stopping.")
+}
+
+/// The tunnel that a request names by its `id`, and its endpoints here.
+fn tunnel<'a>(snap: &'a Snapshot, v: &serde_json::Value) -> Result<(u64, Vec<&'a crate::tunnels::TunnelView>), Resp> {
+    let id = v.get("id").and_then(|i| i.as_str()).and_then(|i| i.parse::<u64>().ok());
+    let here: Vec<_> = snap.status.tunnels.iter().filter(|t| Some(t.tunnel_id) == id).collect();
+    match id {
+        Some(id) if !here.is_empty() => Ok((id, here)),
+        _ => Err(error(StatusCode::NOT_FOUND, "unknown_server", "This server is not on this computer.")),
+    }
+}
+
+/// Runs `save` on the settings of tunnel `id`, where the disk may take its time.
+async fn save<T: Send + 'static>(ctx: &Ctx, id: u64, save: impl FnOnce() -> Result<T, SaveError> + Send + 'static) -> Result<T, Resp> {
+    match tokio::task::spawn_blocking(save).await {
+        Ok(r) => r.map_err(|e| not_saved(ctx, id, e)),
+        Err(_) => Err(error(StatusCode::INTERNAL_SERVER_ERROR, "save_failed", "The settings file could not be changed.")),
+    }
+}
+
+fn choice_not_saved() -> Resp {
+    error(StatusCode::CONFLICT, "save_failed", "The choice could not be saved.")
 }
 
 fn not_saved(ctx: &Ctx, id: u64, e: SaveError) -> Resp {
@@ -438,34 +464,20 @@ fn label<'a>(here: &[&'a crate::tunnels::TunnelView]) -> &'a str {
 
 /// `POST /local/v1/servers/proxy-protocol`: `{"id": "1042", "tcp": "v2"}` or
 /// `{"id": "1042", "udp": "v2"}`.
-async fn set_proxy(ctx: &Ctx, body: Incoming) -> Resp {
-    let v = match read_json(body).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    let id = v.get("id").and_then(|i| i.as_str()).and_then(|i| i.parse::<u64>().ok());
-    let snap = match snapshot(ctx).await {
-        Ok(s) => s,
-        Err(r) => return r,
-    };
-    let here: Vec<_> = snap.status.tunnels.iter().filter(|t| Some(t.tunnel_id) == id).collect();
-    let (Some(id), false) = (id, here.is_empty()) else {
-        return error(StatusCode::NOT_FOUND, "unknown_server", "This server is not on this computer.");
-    };
+async fn set_proxy(ctx: &Ctx, body: Incoming) -> Result<Resp, Resp> {
+    let v = read_json(body).await?;
+    let snap = snapshot(ctx).await?;
+    let (id, here) = tunnel(&snap, &v)?;
     let to = ["tcp", "udp"].into_iter().find(|t| v.get(*t).is_some()).filter(|t| here.iter().any(|e| e.proto == *t && !e.extra));
     let to = to.and_then(|t| serde_json::from_value::<ProxySetting>(serde_json::json!({ t: v[t] })).ok());
     let Some(to) = to else {
-        return error(StatusCode::UNPROCESSABLE_ENTITY, "bad_proxy_protocol", "This server cannot use that PROXY protocol version.");
+        return Err(error(StatusCode::UNPROCESSABLE_ENTITY, "bad_proxy_protocol", "This server cannot use that PROXY protocol version."));
     };
     let _one_at_a_time = ctx.saving.lock().await;
     let (file, saved) = (ctx.stat.config_path.clone(), ctx.stat.saved_ports.clone());
-    match tokio::task::spawn_blocking(move || port::save_proxy(&file, saved.as_deref(), id, to)).await {
-        Ok(Ok(())) => {}
-        Ok(Err(e)) => return not_saved(ctx, id, e),
-        Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "save_failed", "The settings file could not be changed."),
-    }
+    save(ctx, id, move || port::save_proxy(&file, saved.as_deref(), id, to)).await?;
     if !ctx.source.set_proxy(id, to).await {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "stopping", "Overlobby is stopping.");
+        return Err(stopping());
     }
     let (name, version) = (label(&here), to.key_value().1);
     ctx.events.push(
@@ -474,52 +486,38 @@ async fn set_proxy(ctx: &Ctx, body: Incoming) -> Resp {
         format!("PROXY protocol for server {} is now {version}", if name.is_empty() { id.to_string() } else { name.to_string() }),
         serde_json::json!({ "id": id.to_string(), "name": name, "version": version }),
     );
-    json(StatusCode::OK, &serde_json::json!({ "id": id.to_string(), "proxy_protocol": to }))
+    Ok(json(StatusCode::OK, &serde_json::json!({ "id": id.to_string(), "proxy_protocol": to })))
 }
 
 /// `POST /local/v1/servers/port`: `{"id": "1042", "port": 25566}`, and with
 /// `"extra": "simple-voice-chat"` the port of that extra.
-async fn set_port(ctx: &Ctx, body: Incoming) -> Resp {
-    let v = match read_json(body).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    let id = v.get("id").and_then(|i| i.as_str()).and_then(|i| i.parse::<u64>().ok());
+async fn set_port(ctx: &Ctx, body: Incoming) -> Result<Resp, Resp> {
+    let v = read_json(body).await?;
     let port = v.get("port").and_then(|p| p.as_u64()).and_then(|p| u16::try_from(p).ok()).unwrap_or(0);
-    let snap = match snapshot(ctx).await {
-        Ok(s) => s,
-        Err(r) => return r,
-    };
-    let here: Vec<_> = snap.status.tunnels.iter().filter(|t| Some(t.tunnel_id) == id).collect();
-    let (Some(id), false) = (id, here.is_empty()) else {
-        return error(StatusCode::NOT_FOUND, "unknown_server", "This server is not on this computer.");
-    };
+    let snap = snapshot(ctx).await?;
+    let (id, here) = tunnel(&snap, &v)?;
     let extra = match v.get("extra") {
         None => None,
         Some(e) => match e.as_str().filter(|e| here.iter().any(|t| t.extra && t.profile == *e)) {
             Some(e) => Some(e.to_string()),
-            None => return error(StatusCode::NOT_FOUND, "unknown_extra", "This server does not have that extra port."),
+            None => return Err(error(StatusCode::NOT_FOUND, "unknown_extra", "This server does not have that extra port.")),
         },
     };
     let count = if extra.is_some() { 1 } else { crate::tunnels::port_span(&here) };
     let Some(last) = port.checked_add(count - 1).filter(|_| port != 0) else {
-        return error(StatusCode::UNPROCESSABLE_ENTITY, "bad_port", "Choose a port between 1 and 65535.");
+        return Err(error(StatusCode::UNPROCESSABLE_ENTITY, "bad_port", "Choose a port between 1 and 65535."));
     };
     // Players have no business on this page, even though it would refuse them.
     if (port..=last).contains(&ctx.port) {
-        return error(StatusCode::UNPROCESSABLE_ENTITY, "own_port", "Overlobby itself uses this port.");
+        return Err(error(StatusCode::UNPROCESSABLE_ENTITY, "own_port", "Overlobby itself uses this port."));
     }
     let _one_at_a_time = ctx.saving.lock().await;
     let (file, saved_ports) = (ctx.stat.config_path.clone(), ctx.stat.saved_ports.clone());
     if let (Some(extra), Some(to)) = (extra, std::num::NonZeroU16::new(port)) {
         let profile = extra.clone();
-        match tokio::task::spawn_blocking(move || port::save_extra(&file, saved_ports.as_deref(), id, &profile, to)).await {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => return not_saved(ctx, id, e),
-            Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "save_failed", "The settings file could not be changed."),
-        }
+        save(ctx, id, move || port::save_extra(&file, saved_ports.as_deref(), id, &profile, to)).await?;
         if !ctx.source.set_extra(id, extra.clone(), port).await {
-            return stopping();
+            return Err(stopping());
         }
         let name = label(&here);
         let shown = overlobby_profiles::builtin().get(&extra).map_or(extra.as_str(), |p| p.name.as_str());
@@ -529,17 +527,13 @@ async fn set_port(ctx: &Ctx, body: Incoming) -> Resp {
             format!("{shown} of server {} now uses port {port}", if name.is_empty() { id.to_string() } else { name.to_string() }),
             serde_json::json!({ "id": id.to_string(), "name": name, "port": port, "extra": extra }),
         );
-        return json(StatusCode::OK, &serde_json::json!({ "id": id.to_string(), "extra": extra, "port": port }));
+        return Ok(json(StatusCode::OK, &serde_json::json!({ "id": id.to_string(), "extra": extra, "port": port })));
     }
     let pin = crate::tunnels::Pin::of(&here);
     let game_host = ctx.stat.game_host.clone();
-    let target = match tokio::task::spawn_blocking(move || port::save(&file, saved_ports.as_deref(), game_host.as_deref(), id, port, pin)).await {
-        Ok(Ok(t)) => t,
-        Ok(Err(e)) => return not_saved(ctx, id, e),
-        Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "save_failed", "The settings file could not be changed."),
-    };
+    let target = save(ctx, id, move || port::save(&file, saved_ports.as_deref(), game_host.as_deref(), id, port, pin)).await?;
     if !ctx.source.set_local(id, target.clone()).await {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "stopping", "Overlobby is stopping.");
+        return Err(stopping());
     }
     let name = label(&here);
     ctx.events.push(
@@ -548,27 +542,20 @@ async fn set_port(ctx: &Ctx, body: Incoming) -> Resp {
         format!("Server {} now uses port {port}", if name.is_empty() { id.to_string() } else { name.to_string() }),
         serde_json::json!({ "id": id.to_string(), "name": name, "port": port }),
     );
-    json(StatusCode::OK, &serde_json::json!({ "id": id.to_string(), "local_target": target.to_string() }))
-}
-
-fn stopping() -> Resp {
-    error(StatusCode::SERVICE_UNAVAILABLE, "stopping", "Overlobby is stopping.")
+    Ok(json(StatusCode::OK, &serde_json::json!({ "id": id.to_string(), "local_target": target.to_string() })))
 }
 
 /// `POST /local/v1/boost`: `{"on": false}`, `{"location": 5}` or both. A
 /// location of null: the best one for each game.
-async fn set_boost(ctx: &Ctx, body: Incoming) -> Resp {
-    let v = match read_json(body).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
+async fn set_boost(ctx: &Ctx, body: Incoming) -> Result<Resp, Resp> {
+    let v = read_json(body).await?;
     let Some(paths) = ctx.stat.boost.clone() else {
-        return error(StatusCode::NOT_FOUND, "no_boost", "This computer does not have boost routing.");
+        return Err(error(StatusCode::NOT_FOUND, "no_boost", "This computer does not have boost routing."));
     };
     let (on, location) = (v.get("on"), v.get("location"));
     let id = location.and_then(|l| l.as_u64()).and_then(|l| u16::try_from(l).ok());
     if (on.is_none() && location.is_none()) || on.is_some_and(|o| !o.is_boolean()) || location.is_some_and(|l| !l.is_null() && id.is_none()) {
-        return error(StatusCode::UNPROCESSABLE_ENTITY, "bad_request", "Say whether it is on, or which location to use.");
+        return Err(error(StatusCode::UNPROCESSABLE_ENTITY, "bad_request", "Say whether it is on, or which location to use."));
     }
     let (on, chosen) = (on.and_then(|o| o.as_bool()), location.is_some());
     let _one_at_a_time = ctx.saving.lock().await;
@@ -580,27 +567,24 @@ async fn set_boost(ctx: &Ctx, body: Incoming) -> Resp {
         let new = crate::boost::Setting { on: on.unwrap_or(was.on), location: if chosen { id } else { was.location } };
         crate::boost::set_wanted(&paths, new).map(|()| Some(views::boost(&paths)))
     });
-    match r.await.unwrap_or_else(|e| Err(std::io::Error::other(e))) {
+    Ok(match r.await.unwrap_or_else(|e| Err(std::io::Error::other(e))) {
         Ok(Some(b)) => json(StatusCode::OK, &b),
         Ok(None) => error(StatusCode::NOT_FOUND, "unknown_location", "This location cannot be used."),
         Err(e) => {
             tracing::warn!("the choice about boost routing was not saved: {e}");
-            error(StatusCode::CONFLICT, "save_failed", "The choice could not be saved.")
+            choice_not_saved()
         }
-    }
+    })
 }
 
 /// `POST /local/v1/update`: `{"auto": false}`, `{"install": true}` or `{"check": true}`.
-async fn set_update(ctx: &Ctx, body: Incoming) -> Resp {
-    let v = match read_json(body).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
+async fn set_update(ctx: &Ctx, body: Incoming) -> Result<Resp, Resp> {
+    let v = read_json(body).await?;
     let auto = v.get("auto").and_then(|o| o.as_bool());
     let says = |k: &str| v.get(k).and_then(|o| o.as_bool()) == Some(true);
     let check = says("check");
     if auto.is_none() && !check && !says("install") {
-        return error(StatusCode::UNPROCESSABLE_ENTITY, "bad_request", "Say what to change.");
+        return Err(error(StatusCode::UNPROCESSABLE_ENTITY, "bad_request", "Say what to change."));
     }
     let updates = ctx.stat.updates.clone();
     let _one_at_a_time = ctx.saving.lock().await;
@@ -611,26 +595,23 @@ async fn set_update(ctx: &Ctx, body: Incoming) -> Resp {
     }
     .map(|()| updates.view()))
     .await;
-    match r.unwrap_or_else(|e| Err(std::io::Error::other(e))) {
+    Ok(match r.unwrap_or_else(|e| Err(std::io::Error::other(e))) {
         Ok(u) => json(StatusCode::OK, &u),
         Err(e) if matches!(e.kind(), std::io::ErrorKind::Unsupported | std::io::ErrorKind::NotFound) => {
             error(StatusCode::NOT_FOUND, "no_update", "There is nothing to install here.")
         }
         Err(e) => {
             tracing::warn!("the choice about updates was not saved: {e}");
-            error(StatusCode::CONFLICT, "save_failed", "The choice could not be saved.")
+            choice_not_saved()
         }
-    }
+    })
 }
 
 /// `POST /local/v1/locations`: `{"automatic": true}`, or
 /// `{"automatic": false, "primary": 1, "backup": 2}` with ids from
 /// `connections`. Without a backup we pick one.
-async fn set_locations(ctx: &Ctx, body: Incoming) -> Resp {
-    let v = match read_json(body).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
+async fn set_locations(ctx: &Ctx, body: Incoming) -> Result<Resp, Resp> {
+    let v = read_json(body).await?;
     let id = |key: &str| match v.get(key) {
         None | Some(serde_json::Value::Null) => Ok(None),
         Some(i) => i.as_u64().and_then(|i| u16::try_from(i).ok()).map(Some).ok_or(()),
@@ -638,10 +619,10 @@ async fn set_locations(ctx: &Ctx, body: Incoming) -> Resp {
     let wanted = match (v.get("automatic").and_then(|a| a.as_bool()), id("primary"), id("backup")) {
         (Some(true), ..) => None,
         (Some(false), Ok(Some(primary)), Ok(backup)) => Some(Wanted { primary, backup }),
-        _ => return error(StatusCode::UNPROCESSABLE_ENTITY, "bad_request", "Say which locations to use."),
+        _ => return Err(error(StatusCode::UNPROCESSABLE_ENTITY, "bad_request", "Say which locations to use.")),
     };
     let _one_at_a_time = ctx.saving.lock().await;
-    match ctx.source.choose_locations(wanted).await {
+    Ok(match ctx.source.choose_locations(wanted).await {
         Some(Ok(())) => json(
             StatusCode::OK,
             &views::ChoiceV1 {
@@ -654,22 +635,19 @@ async fn set_locations(ctx: &Ctx, body: Incoming) -> Resp {
         Some(Err(ChooseError::SamePlace)) => {
             error(StatusCode::UNPROCESSABLE_ENTITY, "same_place", "The backup must be in another place than the main location.")
         }
-        Some(Err(ChooseError::NotSaved)) => error(StatusCode::CONFLICT, "save_failed", "The choice could not be saved."),
-        None => error(StatusCode::SERVICE_UNAVAILABLE, "stopping", "Overlobby is stopping."),
-    }
+        Some(Err(ChooseError::NotSaved)) => choice_not_saved(),
+        None => return Err(stopping()),
+    })
 }
 
 /// `POST /local/v1/bug-report`: `{"message": "...", "page": "/connection"}`.
 /// The agent may be in trouble, so what it cannot find out is left out.
-async fn bug_report(ctx: &Ctx, body: Incoming) -> Resp {
-    let v = match read_json(body).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
+async fn bug_report(ctx: &Ctx, body: Incoming) -> Result<Resp, Resp> {
+    let v = read_json(body).await?;
     let text = |key: &str| v.get(key).and_then(|t| t.as_str()).unwrap_or("").trim().to_string();
     let (message, page) = (text("message"), text("page"));
     if message.is_empty() || message.encode_utf16().count() > bugreport::MAX_MESSAGE {
-        return error(StatusCode::UNPROCESSABLE_ENTITY, "bad_message", "Say what went wrong, in at most 2000 characters.");
+        return Err(error(StatusCode::UNPROCESSABLE_ENTITY, "bad_message", "Say what went wrong, in at most 2000 characters."));
     }
     let _one_at_a_time = ctx.reporting.lock().await;
     let snapshot = tokio::time::timeout(Duration::from_secs(5), ctx.source.snapshot()).await.ok().flatten();
@@ -693,7 +671,7 @@ async fn bug_report(ctx: &Ctx, body: Incoming) -> Resp {
         let http = crate::api::UreqHttp::new(Duration::from_secs(30));
         bugreport::send(&http, api_url.as_deref(), &bugreport::build(&report))
     });
-    match sent.await {
+    Ok(match sent.await {
         Ok(Ok(id)) => {
             tracing::info!("bug report {id} sent from the app");
             json(StatusCode::CREATED, &serde_json::json!({ "id": id }))
@@ -708,15 +686,15 @@ async fn bug_report(ctx: &Ctx, body: Incoming) -> Resp {
             }
         }
         Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "report_failed", "The report could not be made."),
-    }
+    })
 }
 
 /// `GET /local/v1/website`: whether our website answers this computer. Asked
 /// only while no location can be reached: then it tells a network that blocks
 /// us from one without internet.
-async fn website(ctx: &Ctx) -> Resp {
+async fn website(ctx: &Ctx) -> Result<Resp, Resp> {
     let Some(base) = ctx.claim.api_url().and_then(|u| crate::api::check_base_url(&u).ok()) else {
-        return error(StatusCode::CONFLICT, "no_api_url", "The host app does not know our servers' address.");
+        return Err(error(StatusCode::CONFLICT, "no_api_url", "The host app does not know our servers' address."));
     };
     let _one_at_a_time = ctx.website_busy.lock().await;
     let asked = tokio::task::spawn_blocking(move || {
@@ -724,24 +702,15 @@ async fn website(ctx: &Ctx) -> Resp {
         crate::api::UreqHttp::new(Duration::from_secs(5)).get(&format!("{base}/healthz"), None)
     });
     let reachable = matches!(asked.await, Ok(Ok(r)) if r.status == 200);
-    json(StatusCode::OK, &serde_json::json!({ "reachable": reachable }))
+    Ok(json(StatusCode::OK, &serde_json::json!({ "reachable": reachable })))
 }
 
-async fn api(ctx: &Ctx, method: &Method, uri: &hyper::Uri, body: Incoming) -> Resp {
+async fn api(ctx: &Ctx, method: &Method, uri: &hyper::Uri, body: Incoming) -> Result<Resp, Resp> {
     let path = uri.path();
-    match (method.clone(), path) {
-        (Method::GET | Method::HEAD, "/local/v1/status") => match snapshot(ctx).await {
-            Ok(s) => json(StatusCode::OK, &views::status(&s, &ctx.stat)),
-            Err(r) => r,
-        },
-        (Method::GET | Method::HEAD, "/local/v1/servers") => match snapshot(ctx).await {
-            Ok(s) => json(StatusCode::OK, &views::servers(&s)),
-            Err(r) => r,
-        },
-        (Method::GET | Method::HEAD, "/local/v1/connections") => match snapshot(ctx).await {
-            Ok(s) => json(StatusCode::OK, &views::connections(&s)),
-            Err(r) => r,
-        },
+    Ok(match (method.clone(), path) {
+        (Method::GET | Method::HEAD, "/local/v1/status") => json(StatusCode::OK, &views::status(&snapshot(ctx).await?, &ctx.stat)),
+        (Method::GET | Method::HEAD, "/local/v1/servers") => json(StatusCode::OK, &views::servers(&snapshot(ctx).await?)),
+        (Method::GET | Method::HEAD, "/local/v1/connections") => json(StatusCode::OK, &views::connections(&snapshot(ctx).await?)),
         (Method::GET | Method::HEAD, "/local/v1/games") => {
             let (website, game_host) = (ctx.claim.website(), ctx.stat.game_host.clone());
             match tokio::task::spawn_blocking(move || crate::local::games::games(website, game_host.as_deref())).await {
@@ -759,7 +728,7 @@ async fn api(ctx: &Ctx, method: &Method, uri: &hyper::Uri, body: Incoming) -> Re
             let (events, last_seq) = ctx.events.since(after, limit);
             json(StatusCode::OK, &EventsV1 { events, last_seq })
         }
-        (Method::GET | Method::HEAD, "/local/v1/website") => website(ctx).await,
+        (Method::GET | Method::HEAD, "/local/v1/website") => website(ctx).await?,
         (Method::GET | Method::HEAD, "/local/v1/doctor") => {
             let _one_at_a_time = ctx.doctor_busy.lock().await;
             let d = ctx.doctor.clone();
@@ -776,10 +745,7 @@ async fn api(ctx: &Ctx, method: &Method, uri: &hyper::Uri, body: Incoming) -> Re
         }
         (Method::GET | Method::HEAD, "/local/v1/claim") => json(StatusCode::OK, &ctx.claim.view()),
         (Method::POST, "/local/v1/claim") => {
-            let v = match read_json(body).await {
-                Ok(v) => v,
-                Err(r) => return r,
-            };
+            let v = read_json(body).await?;
             let name = v.get("device_name").and_then(|n| n.as_str()).map(String::from);
             match ctx.claim.start(name) {
                 Ok(view) => json(StatusCode::ACCEPTED, &view),
@@ -793,12 +759,12 @@ async fn api(ctx: &Ctx, method: &Method, uri: &hyper::Uri, body: Incoming) -> Re
                 None => stopping(),
             }
         }
-        (Method::POST, "/local/v1/servers/port") => set_port(ctx, body).await,
-        (Method::POST, "/local/v1/servers/proxy-protocol") => set_proxy(ctx, body).await,
-        (Method::POST, "/local/v1/boost") => set_boost(ctx, body).await,
-        (Method::POST, "/local/v1/update") => set_update(ctx, body).await,
-        (Method::POST, "/local/v1/locations") => set_locations(ctx, body).await,
-        (Method::POST, "/local/v1/bug-report") => bug_report(ctx, body).await,
+        (Method::POST, "/local/v1/servers/port") => set_port(ctx, body).await?,
+        (Method::POST, "/local/v1/servers/proxy-protocol") => set_proxy(ctx, body).await?,
+        (Method::POST, "/local/v1/boost") => set_boost(ctx, body).await?,
+        (Method::POST, "/local/v1/update") => set_update(ctx, body).await?,
+        (Method::POST, "/local/v1/locations") => set_locations(ctx, body).await?,
+        (Method::POST, "/local/v1/bug-report") => bug_report(ctx, body).await?,
         (Method::POST, "/local/v1/claim/cancel") => json(StatusCode::OK, &ctx.claim.cancel()),
         (_, "/local/v1/status" | "/local/v1/servers" | "/local/v1/connections" | "/local/v1/games" | "/local/v1/events" | "/local/v1/doctor" | "/local/v1/website")
         | (_, "/local/v1/claim" | "/local/v1/claim/cancel")
@@ -807,16 +773,13 @@ async fn api(ctx: &Ctx, method: &Method, uri: &hyper::Uri, body: Incoming) -> Re
             error(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", "Not allowed here.")
         }
         _ => error(StatusCode::NOT_FOUND, "not_found", "No such thing."),
-    }
+    })
 }
 
-async fn session(ctx: &Ctx, body: Incoming) -> Resp {
-    let v = match read_json(body).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
+async fn session(ctx: &Ctx, body: Incoming) -> Result<Resp, Resp> {
+    let v = read_json(body).await?;
     let ticket = v.get("ticket").and_then(|t| t.as_str()).unwrap_or("");
-    if ctx.take_ticket(ticket) {
+    Ok(if ctx.take_ticket(ticket) {
         json(StatusCode::OK, &serde_json::json!({ "token": ctx.new_session() }))
     } else {
         error(
@@ -824,7 +787,7 @@ async fn session(ctx: &Ctx, body: Incoming) -> Resp {
             "ticket_used",
             "This link was already used or is too old. Run overlobby open to get a new one.",
         )
-    }
+    })
 }
 
 fn file(method: &Method, path: &str) -> Resp {
@@ -846,8 +809,8 @@ pub async fn handle(ctx: Arc<Ctx>, req: Request<Incoming>, peer: SocketAddr) -> 
     let r = match gate(&ctx, &parts.method, &parts.uri, &parts.headers, peer.ip()) {
         Err(r) => r,
         Ok(Access::Static) => file(&parts.method, parts.uri.path()),
-        Ok(Access::Session) => session(&ctx, body).await,
-        Ok(Access::Api) => api(&ctx, &parts.method, &parts.uri, body).await,
+        Ok(Access::Session) => session(&ctx, body).await.unwrap_or_else(|r| r),
+        Ok(Access::Api) => api(&ctx, &parts.method, &parts.uri, body).await.unwrap_or_else(|r| r),
     };
     secure(r)
 }
