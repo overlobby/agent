@@ -16,7 +16,7 @@ use overlobby_proto::poplist::PopListVerifyingKey;
 use overlobby_proto::rand::OsRandom;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::net::UdpSocket;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::relay::{self, Access, Relay};
@@ -86,20 +86,20 @@ pub enum Input {
     Resolved(Vec<(Option<u64>, Option<std::net::Ipv4Addr>)>),
     PopList(Result<Option<poplist::Loaded>, String>),
     /// The local app asks for the current state.
-    Local(tokio::sync::oneshot::Sender<Snapshot>),
+    Local(oneshot::Sender<Snapshot>),
     /// The local app changed where a tunnel's players go (already saved).
-    SetLocal(u64, LocalTarget, tokio::sync::oneshot::Sender<()>),
+    SetLocal(u64, LocalTarget, oneshot::Sender<()>),
     /// The local app changed a tunnel's PROXY protocol (already saved).
-    SetProxy(u64, ProxySetting, tokio::sync::oneshot::Sender<()>),
+    SetProxy(u64, ProxySetting, oneshot::Sender<()>),
     /// The same for the local port of one of its extra ports, by profile.
-    SetExtra(u64, String, u16, tokio::sync::oneshot::Sender<()>),
+    SetExtra(u64, String, u16, oneshot::Sender<()>),
     /// The local app chose the locations to use, or left them to us: which
     /// keys those are, to be saved off the loop (`AgentSource`).
-    Choose(Option<Wanted>, tokio::sync::oneshot::Sender<Result<Option<Choice>, ChooseError>>),
+    Choose(Option<Wanted>, oneshot::Sender<Result<Option<Choice>, ChooseError>>),
     /// The choice is saved: use it.
-    Chosen(Option<Choice>, tokio::sync::oneshot::Sender<()>),
+    Chosen(Option<Choice>, oneshot::Sender<()>),
     /// The local app asks who played on a tunnel, at most so many visits.
-    History(u64, usize, tokio::sync::oneshot::Sender<HistoryV1>),
+    History(u64, usize, oneshot::Sender<HistoryV1>),
     /// The local app finished a claim (already saved to disk).
     Claimed(ClaimRecord),
 }
@@ -108,55 +108,43 @@ pub enum Input {
 /// thread (`local::start`), so the disk waits there, not in the loop.
 struct AgentSource(mpsc::Sender<Input>, Paths);
 
+/// Asks the event loop something. `None`: it is stopping.
+async fn ask<T>(tx: &mpsc::Sender<Input>, make: impl FnOnce(oneshot::Sender<T>) -> Input) -> Option<T> {
+    let (otx, orx) = oneshot::channel();
+    tx.send(make(otx)).await.ok()?;
+    orx.await.ok()
+}
+
 impl Source for AgentSource {
     fn snapshot(&self) -> SnapshotFuture {
         let tx = self.0.clone();
-        Box::pin(async move {
-            let (otx, orx) = tokio::sync::oneshot::channel();
-            tx.send(Input::Local(otx)).await.ok()?;
-            tokio::time::timeout(std::time::Duration::from_secs(3), orx).await.ok()?.ok()
-        })
+        Box::pin(async move { tokio::time::timeout(std::time::Duration::from_secs(3), ask(&tx, Input::Local)).await.ok()? })
     }
 
     fn set_local(&self, id: u64, target: LocalTarget) -> DoneFuture {
         let tx = self.0.clone();
-        Box::pin(async move {
-            let (otx, orx) = tokio::sync::oneshot::channel();
-            tx.send(Input::SetLocal(id, target, otx)).await.is_ok() && orx.await.is_ok()
-        })
+        Box::pin(async move { ask(&tx, |done| Input::SetLocal(id, target, done)).await.is_some() })
     }
 
     fn set_proxy(&self, id: u64, to: ProxySetting) -> DoneFuture {
         let tx = self.0.clone();
-        Box::pin(async move {
-            let (otx, orx) = tokio::sync::oneshot::channel();
-            tx.send(Input::SetProxy(id, to, otx)).await.is_ok() && orx.await.is_ok()
-        })
+        Box::pin(async move { ask(&tx, |done| Input::SetProxy(id, to, done)).await.is_some() })
     }
 
     fn set_extra(&self, id: u64, profile: String, port: u16) -> DoneFuture {
         let tx = self.0.clone();
-        Box::pin(async move {
-            let (otx, orx) = tokio::sync::oneshot::channel();
-            tx.send(Input::SetExtra(id, profile, port, otx)).await.is_ok() && orx.await.is_ok()
-        })
+        Box::pin(async move { ask(&tx, |done| Input::SetExtra(id, profile, port, done)).await.is_some() })
     }
 
     fn history(&self, id: u64, limit: usize) -> HistoryFuture {
         let tx = self.0.clone();
-        Box::pin(async move {
-            let (otx, orx) = tokio::sync::oneshot::channel();
-            tx.send(Input::History(id, limit, otx)).await.ok()?;
-            orx.await.ok()
-        })
+        Box::pin(async move { ask(&tx, |answer| Input::History(id, limit, answer)).await })
     }
 
     fn choose_locations(&self, to: Option<Wanted>) -> ChosenFuture {
         let (tx, paths) = (self.0.clone(), self.1.clone());
         Box::pin(async move {
-            let (otx, orx) = tokio::sync::oneshot::channel();
-            tx.send(Input::Choose(to, otx)).await.ok()?;
-            let choice = match orx.await.ok()? {
+            let choice = match ask(&tx, |answer| Input::Choose(to, answer)).await? {
                 Ok(c) => c,
                 Err(e) => return Some(Err(e)),
             };
@@ -167,10 +155,7 @@ impl Source for AgentSource {
                 tracing::warn!("the chosen locations were not saved: {e}");
                 return Some(Err(ChooseError::NotSaved));
             }
-            let (otx, orx) = tokio::sync::oneshot::channel();
-            tx.send(Input::Chosen(choice, otx)).await.ok()?;
-            orx.await.ok()?;
-            Some(Ok(()))
+            ask(&tx, |done| Input::Chosen(choice, done)).await.map(Ok)
         })
     }
 }
@@ -195,7 +180,7 @@ pub struct Setup {
     pub warnings: Vec<String>,
     /// Stops the agent when it resolves (or its sender is dropped); signals
     /// stop it as well.
-    pub stop: Option<tokio::sync::oneshot::Receiver<()>>,
+    pub stop: Option<oneshot::Receiver<()>>,
 }
 
 /// The relay to the local game servers, and what it needs from the loop.
@@ -471,7 +456,7 @@ pub(crate) fn stop_signal() -> std::io::Result<impl std::future::Future<Output =
     })
 }
 
-async fn stopped(rx: Option<tokio::sync::oneshot::Receiver<()>>) {
+async fn stopped(rx: Option<oneshot::Receiver<()>>) {
     match rx {
         Some(rx) => {
             let _ = rx.await;
