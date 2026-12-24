@@ -57,6 +57,19 @@ struct State {
 }
 
 impl State {
+    fn new(phase: &'static str) -> Self {
+        Self {
+            phase,
+            code: None,
+            approval_url: None,
+            approval_page: None,
+            expires_at: None,
+            account: None,
+            error: None,
+            cancel: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
     /// The code is no use any more.
     fn clear_code(&mut self) {
         self.code = None;
@@ -128,16 +141,7 @@ impl ClaimFlow {
         on_claimed: OnClaimed,
     ) -> Self {
         Self {
-            state: Arc::new(Mutex::new(State {
-                phase: "idle",
-                code: None,
-                approval_url: None,
-                approval_page: None,
-                expires_at: None,
-                account: None,
-                error: None,
-                cancel: Arc::new(AtomicBool::new(false)),
-            })),
+            state: Arc::new(Mutex::new(State::new("idle"))),
             paths,
             api_url,
             fingerprint: crate::identity::fingerprint(&identity.public()),
@@ -189,18 +193,8 @@ impl ClaimFlow {
             }
             // Whatever the state belonged to has nothing left to do.
             s.cancel.store(true, Ordering::Relaxed);
-            let cancel = Arc::new(AtomicBool::new(false));
-            *s = State {
-                phase: "starting",
-                code: None,
-                approval_url: None,
-                approval_page: None,
-                expires_at: None,
-                account: None,
-                error: None,
-                cancel: cancel.clone(),
-            };
-            cancel
+            *s = State::new("starting");
+            s.cancel.clone()
         };
         let Some(api_url) = self.api_url.clone() else {
             self.fail(

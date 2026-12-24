@@ -26,14 +26,8 @@ fn name_file(runtime: &Path) -> PathBuf {
 }
 
 /// A name nobody can know before the agent has created the pipe.
-fn fresh_name() -> io::Result<String> {
-    use overlobby_proto::rand::{OsRandom, SecureRandom};
-    let mut b = [0u8; 16];
-    OsRandom
-        .fill(&mut b)
-        .map_err(|_| io::Error::other("the system random source failed"))?;
-    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    Ok(format!(r"\\.\pipe\{}-{hex}", crate::names::PIPE))
+fn fresh_name() -> String {
+    format!(r"\\.\pipe\{}-{}", crate::names::PIPE, &crate::local::random_hex()[..32])
 }
 
 /// Exactly what [`fresh_name`] makes.
@@ -121,7 +115,7 @@ impl Listener {
     pub fn bind(runtime: &Path, user: Option<String>) -> io::Result<Self> {
         let mut tries = 0;
         let (name, next) = loop {
-            let name = fresh_name()?;
+            let name = fresh_name();
             match create(&name, user.as_deref(), true) {
                 Ok(next) => break (name, next),
                 // Nobody can know the name, so this is not someone in the way.
@@ -266,7 +260,7 @@ mod tests {
 
     #[test]
     fn only_made_names_are_used() {
-        assert!(valid_name(&fresh_name().unwrap()));
+        assert!(valid_name(&fresh_name()));
         for bad in ["", r"\\.\pipe\overlobby-", r"\\.\pipe\overlobby-0123456789abcdef0123456789ABCDEF", r"C:\x", r"\\host\pipe\overlobby-0123456789abcdef0123456789abcdef"] {
             assert!(!valid_name(bad), "{bad}");
         }

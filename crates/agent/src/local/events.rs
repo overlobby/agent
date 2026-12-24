@@ -24,7 +24,7 @@ pub struct Event {
     /// Increases by one per event, from 1, for the life of the process.
     pub seq: u64,
     pub at_unix_ms: u64,
-    /// Stable machine-readable kind (the app words it); see [`Kind`].
+    /// Stable machine-readable kind (the app words it); see [`kind`].
     pub kind: &'static str,
     pub level: Level,
     /// A plain-English fallback text, for kinds the app does not know.

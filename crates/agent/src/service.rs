@@ -393,10 +393,8 @@ fn make_folder(dir: &Path, sddl: &str) -> anyhow::Result<()> {
 
 /// Refuses a folder that is a link or belongs to an ordinary user.
 fn check_folder(dir: &Path) -> anyhow::Result<()> {
-    use std::os::windows::fs::MetadataExt;
-    const REPARSE_POINT: u32 = 0x400;
     let meta = std::fs::symlink_metadata(dir).with_context(|| format!("cannot look at {}", dir.display()))?;
-    let trusted = meta.file_attributes() & REPARSE_POINT == 0
+    let trusted = !crate::update::is_reparse_point(&meta)
         && security::owner(dir).is_ok_and(|o| o == SYSTEM || o == ADMINISTRATORS);
     if !trusted {
         bail!("{} was not made by an administrator. Delete it, then try again", dir.display());

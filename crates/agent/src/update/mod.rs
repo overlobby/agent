@@ -74,9 +74,12 @@ fn now_s() -> u64 {
     crate::time::unix_ms(std::time::SystemTime::now()) / 1000
 }
 
-/// Reads a small file that another account may have written.
-fn read_small(path: &Path) -> Option<String> {
-    read_bounded(path, 4096).and_then(|b| String::from_utf8(b).ok())
+/// The text of our own small files.
+const SMALL: u64 = 4096;
+
+/// [`read_bounded`], for text.
+pub(crate) fn read_text(path: &Path, limit: u64) -> Option<String> {
+    read_bounded(path, limit).and_then(|b| String::from_utf8(b).ok())
 }
 
 /// Reads at most `limit` bytes of a file that another account may have
@@ -113,8 +116,9 @@ pub(crate) fn read_bounded(path: &Path, limit: u64) -> Option<Vec<u8>> {
     (b.len() as u64 <= limit).then_some(b)
 }
 
+/// A link or a junction.
 #[cfg(windows)]
-fn is_reparse_point(m: &std::fs::Metadata) -> bool {
+pub(crate) fn is_reparse_point(m: &std::fs::Metadata) -> bool {
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
     std::os::windows::fs::MetadataExt::file_attributes(m) & FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
@@ -128,7 +132,7 @@ struct Setting {
 
 /// Whether updates install by themselves.
 pub fn automatic(paths: &Paths, default: bool) -> bool {
-    read_small(&paths.update_setting()).and_then(|t| toml::from_str::<Setting>(&t).ok()).map_or(default, |s| s.auto)
+    read_text(&paths.update_setting(), SMALL).and_then(|t| toml::from_str::<Setting>(&t).ok()).map_or(default, |s| s.auto)
 }
 
 pub fn set_automatic(paths: &Paths, auto: bool) -> std::io::Result<()> {
@@ -155,7 +159,7 @@ impl Wish {
     }
 
     fn read(paths: &Paths) -> Option<Self> {
-        Self::parse(&read_small(&paths.update_request())?)
+        Self::parse(&read_text(&paths.update_request(), SMALL)?)
     }
 
     /// The one the updater has not answered yet.
@@ -213,7 +217,7 @@ pub struct Status {
 
 impl Status {
     pub fn read(paths: &Paths) -> Option<Self> {
-        serde_json::from_str(&read_small(&paths.update().join("status.json"))?).ok()
+        serde_json::from_str(&read_text(&paths.update().join("status.json"), SMALL)?).ok()
     }
 
     pub fn write(&self, paths: &Paths) -> std::io::Result<()> {

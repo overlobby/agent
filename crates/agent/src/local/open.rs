@@ -5,7 +5,7 @@
 //! user or root may ask; opens the browser with one and prints the other.
 //! Links work once and for ten minutes.
 //!
-//! On Linux and macOS the browser gets the path of a private file that leads
+//! On Linux the browser gets the path of a private file that leads
 //! to the link, not the link itself, because other users can read a
 //! program's command line. The file stays until a later `overlobby open`
 //! finds its ticket dead (unused tickets end after ten minutes), so a slow

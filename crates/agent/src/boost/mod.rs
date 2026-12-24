@@ -28,12 +28,12 @@ pub use engine::{run, Options};
 pub use live::History;
 
 use std::net::Ipv4Addr;
-use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use crate::paths::{write_atomic, Paths};
 use crate::platform::{boost as os, RawSocket};
+use crate::update::read_text;
 
 /// Our end of the adapter. Private, and unlikely to be in use at home. Who
 /// would send from it is about to send into the adapter.
@@ -82,15 +82,10 @@ pub struct Setting {
     pub location: Option<u16>,
 }
 
-/// Reads a small file that another account may have written.
-fn read_small(path: &Path, max: u64) -> Option<String> {
-    crate::update::read_bounded(path, max).and_then(|b| String::from_utf8(b).ok())
-}
-
 /// What the user wants: on, with the location left to us, unless they said
 /// otherwise.
 pub fn wanted(paths: &Paths) -> Setting {
-    let said = read_small(&paths.boost_setting(), SETTING_MAX).and_then(|t| toml::from_str(&t).ok());
+    let said = read_text(&paths.boost_setting(), SETTING_MAX).and_then(|t| toml::from_str(&t).ok());
     said.unwrap_or(Setting { on: true, location: None })
 }
 
@@ -161,7 +156,7 @@ impl Status {
 
     /// `None`: boost routing has not run on this computer.
     pub fn read(paths: &Paths) -> Option<Self> {
-        serde_json::from_str(&read_small(&paths.boost().join(Self::FILE), STATUS_MAX)?).ok()
+        serde_json::from_str(&read_text(&paths.boost().join(Self::FILE), STATUS_MAX)?).ok()
     }
 
     fn write(&self, paths: &Paths) -> std::io::Result<()> {

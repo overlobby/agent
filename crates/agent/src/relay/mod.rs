@@ -1069,9 +1069,7 @@ impl Relay {
         self.half_open.remove(&(c.route.share(), id));
         self.conn_by_key.remove(&c.key);
         self.flows.remove(&c.key);
-        if let Some(n) = self.tcp_per_tunnel.get_mut(&c.route.share()) {
-            *n = n.saturating_sub(1);
-        }
+        count_down(&mut self.tcp_per_tunnel, c.route.share());
         count_down(&mut self.tcp_per_player, (c.route.share(), *c.key.player.ip()));
     }
 

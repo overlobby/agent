@@ -135,7 +135,7 @@ pub fn start(s: Setup) -> anyhow::Result<Running> {
         TcpListener::from_std(listener)?
     };
     let stat = views::Static {
-        device_name: claimflow_device_name(),
+        device_name: crate::claim::device_name(&crate::claim::hostname()),
         fingerprint: crate::identity::fingerprint(&s.identity.public()),
         config_file: s.paths.config.display().to_string(),
         config_path: s.paths.config.clone(),
@@ -192,10 +192,6 @@ fn has_boost(paths: &Paths) -> bool {
 #[cfg(not(windows))]
 fn has_boost(_: &Paths) -> bool {
     false
-}
-
-fn claimflow_device_name() -> String {
-    crate::claim::device_name(&crate::claim::hostname())
 }
 
 #[cfg(test)]
