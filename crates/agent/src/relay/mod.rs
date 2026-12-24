@@ -185,10 +185,6 @@ pub struct Counters {
     pub udp_flows: u64,
     pub tcp_conns: u64,
     pub local_connect_failures: u64,
-    /// Connections whose handshake was not finished, closed to make room.
-    pub half_open_evicted: u64,
-    /// UDP flows the game server never answered, closed to make room.
-    pub udp_evicted: u64,
     pub drops: HashMap<&'static str, u64>,
 }
 
@@ -552,7 +548,6 @@ impl Relay {
             if live && self.flows.get(&k).is_some_and(|f| f.packets_out == 0) {
                 self.remove_udp(&k);
                 self.flows.remove(&k);
-                self.counters.udp_evicted += 1;
                 return true;
             }
         }
@@ -766,7 +761,6 @@ impl Relay {
         };
         let Some(&(_, id)) = oldest else { return false };
         self.remove_conn(id);
-        self.counters.half_open_evicted += 1;
         true
     }
 
@@ -1485,7 +1479,7 @@ mod tests {
             l.inbound(2, 1, &syn(player(ip, 1000))).unwrap();
         }
         l.poll(2);
-        assert_eq!((l.flow_count().1, l.counters.half_open_evicted), (8, 2));
+        assert_eq!(l.flow_count().1, 8);
         let on = |l: &Relay, ip| l.conn_by_key.contains_key(&FlowKey { proto: PROTO_TCP, player: player(ip, 1000), public });
         assert!(on(&l, 1) && !on(&l, 10) && !on(&l, 11) && on(&l, 12) && on(&l, 18));
         assert_eq!(l.half_open.len(), 7);
@@ -1500,7 +1494,7 @@ mod tests {
         for ip in 10..20 {
             l.inbound(0, 1, &syn(player(ip, 1000))).unwrap();
         }
-        assert!(l.counters.half_open_evicted > 0 && l.tcp_memory().0 <= l.tcp_memory().1);
+        assert!(l.flow_count().1 < 10 && l.tcp_memory().0 <= l.tcp_memory().1);
         l.poll(0);
         assert_eq!(l.half_open.len(), l.flow_count().1);
     }
@@ -1523,7 +1517,7 @@ mod tests {
         for ip in 10..19 {
             l.inbound(2, 1, &hi(ip, 1000)).unwrap();
         }
-        assert_eq!((l.flow_count().0, l.counters.udp_evicted), (8, 2));
+        assert_eq!(l.flow_count().0, 8);
         let on = |l: &Relay, ip| l.udp.contains_key(&FlowKey { proto: PROTO_UDP, player: player(ip, 1000), public });
         assert!(on(&l, 1) && !on(&l, 10) && !on(&l, 11) && on(&l, 12) && on(&l, 18));
         assert_eq!((l.udp_per_tunnel[&1], l.flows().count_for(1)), (8, 8));
