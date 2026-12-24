@@ -76,6 +76,12 @@ struct SavedExtra {
     instead_of: Option<NonZeroU16>,
 }
 
+impl SavedPort {
+    fn is_for(&self, id: u64) -> bool {
+        self.id.parse() == Ok(id)
+    }
+}
+
 impl SavedExtra {
     fn is_for(&self, id: u64, profile: &str) -> bool {
         self.id.parse() == Ok(id) && self.profile == profile
@@ -99,89 +105,68 @@ fn load_saved(file: &Path) -> SavedPorts {
     })
 }
 
+fn is_tunnel(t: &TunnelConfig, id: u64) -> bool {
+    t.id.trim().parse() == Ok(id)
+}
+
+fn tunnel(cfg: &Config, id: u64) -> Option<&TunnelConfig> {
+    cfg.tunnels.iter().find(|t| is_tunnel(t, id))
+}
+
+/// The settings of tunnel `id`, added if there are none.
+fn tunnel_mut(cfg: &mut Config, id: u64) -> &mut TunnelConfig {
+    let at = cfg.tunnels.iter().position(|t| is_tunnel(t, id)).unwrap_or_else(|| {
+        cfg.tunnels.push(TunnelConfig { id: id.to_string(), ..TunnelConfig::default() });
+        cfg.tunnels.len() - 1
+    });
+    &mut cfg.tunnels[at]
+}
+
 /// Puts the changes saved in `file` into the settings. Of an address only the
 /// port: the host comes from the settings, or is the one to look for games on.
 pub fn apply_saved(file: &Path, cfg: &mut Config) {
     let saved = load_saved(file);
     for s in saved.tunnels {
         let Ok(id) = s.id.parse::<u64>() else { continue };
-        let at = cfg.tunnels.iter().position(|t| t.id.trim().parse() == Ok(id));
-        let now = at.and_then(|i| cfg.tunnels[i].local.clone());
+        let now = tunnel(cfg, id).and_then(|t| t.local.clone());
         if now != s.instead_of {
             continue;
         }
         let Ok(host) = host_of(now.as_deref(), cfg.game_host.as_deref()) else { continue };
         let local = Some(LocalTarget { host, port: s.port.get() }.to_string());
-        let at = at.unwrap_or_else(|| {
-            cfg.tunnels.push(TunnelConfig { id: id.to_string(), ..TunnelConfig::default() });
-            cfg.tunnels.len() - 1
-        });
-        let t = &mut cfg.tunnels[at];
+        let t = tunnel_mut(cfg, id);
         t.local = local;
         (t.tcp_ports, t.udp_ports) = (Some(s.pin.tcp), Some(s.pin.udp));
     }
     for s in saved.proxy {
         let Ok(id) = s.id.parse::<u64>() else { continue };
-        let at = cfg.tunnels.iter().position(|t| t.id.trim().parse() == Ok(id)).unwrap_or_else(|| {
-            cfg.tunnels.push(TunnelConfig { id: id.to_string(), ..TunnelConfig::default() });
-            cfg.tunnels.len() - 1
-        });
-        if cfg.tunnels[at].proxy(s.to) == s.instead_of {
-            cfg.tunnels[at].set_proxy(s.to);
+        let now = tunnel(cfg, id).map_or_else(|| TunnelConfig::default().proxy(s.to), |t| t.proxy(s.to));
+        if now == s.instead_of {
+            tunnel_mut(cfg, id).set_proxy(s.to);
         }
     }
     for s in saved.extra {
         let Ok(id) = s.id.parse::<u64>() else { continue };
-        let at = cfg.tunnels.iter().position(|t| t.id.trim().parse() == Ok(id)).unwrap_or_else(|| {
-            cfg.tunnels.push(TunnelConfig { id: id.to_string(), ..TunnelConfig::default() });
-            cfg.tunnels.len() - 1
-        });
-        let ports = &mut cfg.tunnels[at].extra_ports;
-        if ports.get(&s.profile).copied() == s.instead_of {
-            ports.insert(s.profile, s.port);
+        let now = tunnel(cfg, id).and_then(|t| t.extra_ports.get(&s.profile).copied());
+        if now == s.instead_of {
+            tunnel_mut(cfg, id).extra_ports.insert(s.profile, s.port);
         }
     }
 }
 
-fn store_saved(file: &Path, all: &SavedPorts) -> std::io::Result<()> {
-    let text = toml::to_string(all).map_err(std::io::Error::other)?;
+/// Changes `file`: of the list that `of` picks, `new` replaces what `is_it`
+/// finds; `None` only removes that.
+fn store<T>(file: &Path, of: fn(&mut SavedPorts) -> &mut Vec<T>, is_it: impl Fn(&T) -> bool, new: Option<T>) -> std::io::Result<()> {
+    let mut all = load_saved(file);
+    let list = of(&mut all);
+    let before = list.len();
+    list.retain(|t| !is_it(t));
+    if new.is_none() && list.len() == before {
+        return Ok(());
+    }
+    list.extend(new);
+    let text = toml::to_string(&all).map_err(std::io::Error::other)?;
     write_atomic(file, text.as_bytes(), 0o600)
-}
-
-/// Replaces the saved port of tunnel `id`; `None` removes it.
-fn store_port(file: &Path, id: u64, port: Option<SavedPort>) -> std::io::Result<()> {
-    let mut all = load_saved(file);
-    let before = all.tunnels.len();
-    all.tunnels.retain(|t| t.id.parse() != Ok(id));
-    if port.is_none() && all.tunnels.len() == before {
-        return Ok(());
-    }
-    all.tunnels.extend(port);
-    store_saved(file, &all)
-}
-
-/// The same for its PROXY protocol on the transport of `like`.
-fn store_proxy(file: &Path, id: u64, like: ProxySetting, to: Option<SavedProxy>) -> std::io::Result<()> {
-    let mut all = load_saved(file);
-    let before = all.proxy.len();
-    all.proxy.retain(|t| !t.is_for(id, like));
-    if to.is_none() && all.proxy.len() == before {
-        return Ok(());
-    }
-    all.proxy.extend(to);
-    store_saved(file, &all)
-}
-
-/// The same for the port of its extra `profile`.
-fn store_extra(file: &Path, id: u64, profile: &str, to: Option<SavedExtra>) -> std::io::Result<()> {
-    let mut all = load_saved(file);
-    let before = all.extra.len();
-    all.extra.retain(|t| !t.is_for(id, profile));
-    if to.is_none() && all.extra.len() == before {
-        return Ok(());
-    }
-    all.extra.extend(to);
-    store_saved(file, &all)
 }
 
 /// The host in a tunnel's `local`, or where games without one are.
@@ -241,7 +226,7 @@ pub fn save(config: &Path, saved: Option<&Path>, game_host: Option<&str>, id: u6
                 pin,
             }),
         };
-        store_port(f, id, entry).map_err(io)?;
+        store(f, |all| &mut all.tunnels, |t| t.is_for(id), entry).map_err(io)?;
     }
     Ok(target)
 }
@@ -254,7 +239,7 @@ pub fn save_proxy(config: &Path, saved: Option<&Path>, id: u64, to: ProxySetting
     let in_file = write(&path, &text, saved.is_some())?;
     if let Some(f) = saved {
         let entry = (!in_file).then(|| SavedProxy { id: id.to_string(), to, instead_of: before });
-        store_proxy(f, id, to, entry).map_err(io)?;
+        store(f, |all| &mut all.proxy, |t| t.is_for(id, to), entry).map_err(io)?;
     }
     Ok(())
 }
@@ -267,7 +252,7 @@ pub fn save_extra(config: &Path, saved: Option<&Path>, id: u64, profile: &str, p
     let in_file = write(&path, &text, saved.is_some())?;
     if let Some(f) = saved {
         let entry = (!in_file).then(|| SavedExtra { id: id.to_string(), profile: profile.into(), port, instead_of: before });
-        store_extra(f, id, profile, entry).map_err(io)?;
+        store(f, |all| &mut all.extra, |t| t.is_for(id, profile), entry).map_err(io)?;
     }
     Ok(())
 }
@@ -515,6 +500,11 @@ mod tests {
         save(&file, Some(&saved), None, 7, 25565, PIN).unwrap();
         assert_eq!(locals(&start())[0], (7, "192.168.1.5:25565"));
 
+        // A change that no longer counts adds no game.
+        std::fs::write(&saved, "[[proxy]]\nid = \"5\"\nto = { tcp = \"v2\" }\ninstead_of = { tcp = \"v1\" }\n[[extra]]\nid = \"6\"\nprofile = \"generic-udp\"\nport = 1\ninstead_of = 2\n").unwrap();
+        assert_eq!((load_saved(&saved).proxy.len(), load_saved(&saved).extra.len()), (1, 1));
+        assert_eq!(locals(&start()), [(7, "192.168.1.5:25565")]);
+
         std::fs::write(&saved, "tunnel = 3").unwrap();
         assert_eq!(locals(&start()), [(7, "192.168.1.5:25565")], "a broken file is ignored");
         let _ = std::fs::remove_dir_all(&d);
@@ -532,7 +522,7 @@ mod tests {
         // A saved port without a host follows the variable.
         let f = std::env::temp_dir().join(format!("overlobby-port-host-{}", std::process::id()));
         let port = std::num::NonZeroU16::new(25566).unwrap();
-        store_port(&f, 9, Some(SavedPort { id: "9".into(), port, instead_of: None, pin: PIN })).unwrap();
+        store(&f, |all| &mut all.tunnels, |t| t.is_for(9), Some(SavedPort { id: "9".into(), port, instead_of: None, pin: PIN })).unwrap();
         for (host, want) in [(None, "127.0.0.1:25566"), (Some("minecraft"), "minecraft:25566")] {
             let mut cfg = Config { game_host: host.map(str::to_string), ..Config::default() };
             apply_saved(&f, &mut cfg);
