@@ -2,7 +2,6 @@
 
 pub mod boost;
 pub mod memory;
-pub mod netlink;
 pub mod privileges;
 pub mod tun;
 pub mod udp;

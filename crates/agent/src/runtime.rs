@@ -389,7 +389,10 @@ fn link_socket(addr: SocketAddrV4) -> std::io::Result<(std::net::UdpSocket, UdpS
     // Don't fragment, and let MTU probes larger than the path fail at the
     // PoP rather than being fragmented by us.
     crate::platform::probe_mtu(&s);
-    crate::boost::go_around(&s, *addr.ip());
+    // Only Windows has boost routing's adapter.
+    if cfg!(windows) {
+        crate::boost::go_around(&s, *addr.ip());
+    }
     s.connect(addr)?;
     s.set_nonblocking(true)?;
     Ok((s.try_clone()?, UdpSocket::from_std(s)?))
@@ -968,7 +971,9 @@ impl Agent {
             self.mgr.path_changed(now, slot);
         }
         for (addr, d) in self.mgr.take_measure_out() {
-            crate::boost::go_around(&self.measure, *addr.ip());
+            if cfg!(windows) {
+                crate::boost::go_around(&self.measure, *addr.ip());
+            }
             let _ = self.measure.send_to(&d, SocketAddr::V4(addr));
         }
     }

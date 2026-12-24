@@ -2,7 +2,8 @@
 
 use std::io;
 use std::net::UdpSocket;
-use std::os::fd::AsRawFd;
+
+use socket2::SockRef;
 
 /// What a link socket asks for, in `SO_RCVBUF` units (the kernel doubles it
 /// to cover its own bookkeeping, and charges a full-size packet about 4.3 KiB
@@ -20,23 +21,8 @@ pub const LINK_RECV_BUFFER: usize = 512 * 1024;
 /// granted, which `net.core.rmem_max` may cap. Never shrinks the buffer
 /// (`net.core.rmem_default` can be larger).
 pub fn grow_recv_buffer(sock: &UdpSocket, want: usize) -> io::Result<usize> {
-    let now = recv_buffer(sock)?;
-    if now >= want {
-        return Ok(now);
-    }
-    let v = libc::c_int::try_from(want).unwrap_or(libc::c_int::MAX);
-    // SAFETY: setsockopt with a valid int option.
-    let r = unsafe {
-        libc::setsockopt(
-            sock.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_RCVBUF,
-            (&v as *const libc::c_int).cast(),
-            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
-        )
-    };
-    if r < 0 {
-        return Err(io::Error::last_os_error());
+    if recv_buffer(sock)? < want {
+        SockRef::from(sock).set_recv_buffer_size(want)?;
     }
     recv_buffer(sock)
 }
@@ -44,22 +30,7 @@ pub fn grow_recv_buffer(sock: &UdpSocket, want: usize) -> io::Result<usize> {
 /// The receive buffer in the units `SO_RCVBUF` is set in (half of what the
 /// kernel reports).
 fn recv_buffer(sock: &UdpSocket) -> io::Result<usize> {
-    let mut v: libc::c_int = 0;
-    let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
-    // SAFETY: v and len are valid for writes of an int option.
-    let r = unsafe {
-        libc::getsockopt(
-            sock.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_RCVBUF,
-            (&mut v as *mut libc::c_int).cast(),
-            &mut len,
-        )
-    };
-    if r < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(usize::try_from(v).unwrap_or(0) / 2)
+    Ok(SockRef::from(sock).recv_buffer_size()? / 2)
 }
 
 /// The warning for a buffer much smaller (less than half) than wanted.

@@ -57,6 +57,8 @@ hyper-util = { version = "0.1.22", features = ["tokio"] }
 http-body-util = "0.1.5"
 bytes = "1.12.2"
 subtle = "2.6.1"
+# The receive buffer of the link sockets.
+socket2 = "0.6.7"
 # Checks downloaded updates; the version crates/proto uses.
 sha2 = "0.11.3"
 
