@@ -35,6 +35,7 @@ use crate::api::{check_base_url, Http, UreqHttp};
 use crate::config::UpdateConfig;
 use crate::paths::{write_atomic, Paths};
 use crate::status::Status as AgentStatus;
+use crate::time::unix_s;
 
 /// Who may sign releases: the key in use and the spare. Who holds one can run
 /// code on every host's computer.
@@ -68,10 +69,6 @@ const HEALTH_LIMIT: Duration = Duration::from_secs(120);
 
 pub fn current() -> Version {
     env!("CARGO_PKG_VERSION").parse().expect("release.sh sets X.Y.Z")
-}
-
-fn now_s() -> u64 {
-    crate::time::unix_ms(std::time::SystemTime::now()) / 1000
 }
 
 /// The text of our own small files.
@@ -387,7 +384,7 @@ impl Updater {
                 st.write(&self.paths)?;
             }
         }
-        let now = now_s();
+        let now = unix_s();
         // Also after the clock was set back.
         if asked || check || now >= st.next_check || st.next_check > now + CHECK_EVERY_S {
             let r = self.latest();
@@ -831,9 +828,9 @@ mod tests {
         let st = t.status();
         assert_eq!((st.skipped.clone(), st.skips), (Some(newer().to_string()), 2));
         // Twice: it waits two days now.
-        Status { next_check: 0, next_try: 0, skipped_at: now_s() - SKIP_S - 1, ..st.clone() }.write(&t.u.paths).unwrap();
-        assert!(t.status().holds_back(newer(), now_s()));
-        Status { next_check: 0, next_try: 0, skipped_at: now_s() - 2 * SKIP_S - 1, ..st }.write(&t.u.paths).unwrap();
+        Status { next_check: 0, next_try: 0, skipped_at: unix_s() - SKIP_S - 1, ..st.clone() }.write(&t.u.paths).unwrap();
+        assert!(t.status().holds_back(newer(), unix_s()));
+        Status { next_check: 0, next_try: 0, skipped_at: unix_s() - 2 * SKIP_S - 1, ..st }.write(&t.u.paths).unwrap();
         assert_eq!(t.u.tick(false, || agent(IDLE_S), |_| Ok(Outcome::Done)).unwrap(), Some(newer()));
     }
 

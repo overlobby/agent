@@ -481,7 +481,7 @@ impl LinkManager {
             self.compare_links(now);
         }
         self.flush(id);
-        self.process_link_events(now, ctx);
+        self.process_link_events(now);
         (pop, rx)
     }
 
@@ -521,7 +521,7 @@ impl LinkManager {
             }
             self.flush(id);
         }
-        self.process_link_events(now, ctx);
+        self.process_link_events(now);
         self.maintain_slots(now, ctx);
         self.choose_active(now, unix_ms(ctx.wall));
     }
@@ -563,9 +563,8 @@ impl LinkManager {
         let mut idx: Vec<usize> = (0..self.candidates.len()).collect();
         if self.selection == Selection::Measured {
             idx.sort_by_key(|&i| {
-                let held = self.hold_down.get(&i).is_some_and(|&t| now < t);
                 let score = self.candidates[i].score;
-                (held, score.is_none(), self.rank(i), score.map_or(u32::MAX, |s| s.value()), i)
+                (self.held(i, now), score.is_none(), self.rank(i), score.map_or(u32::MAX, |s| s.value()), i)
             });
         }
         idx
@@ -732,10 +731,7 @@ impl LinkManager {
     fn choose_active(&mut self, now: Ms, wall_ms: u64) {
         let cur = self.active.and_then(|a| self.slot(a)).filter(|s| self.usable(s)).map(|s| s.id);
         let mut ranked: Vec<&Slot> = self.slots.iter().filter(|s| self.usable(s)).collect();
-        ranked.sort_by_key(|s| {
-            let held = self.hold_down.get(&s.cand).is_some_and(|&t| now < t);
-            (held, self.preference(s))
-        });
+        ranked.sort_by_key(|s| (self.held(s.cand, now), self.preference(s)));
         let best = ranked.first().map(|s| s.id).or_else(|| if cur.is_none() { self.last_resort() } else { None });
         match (cur, best) {
             // Draining, and still all there is.
@@ -769,7 +765,7 @@ impl LinkManager {
                 };
                 let chosen = self.choice_pending && self.rank(bs.cand) < self.rank(cs.cand);
                 let settled = bs.link.up_for(now).is_some_and(|d| d.as_millis() as Ms >= HOLD_DOWN_MS);
-                let held = self.hold_down.get(&bs.cand).is_some_and(|&t| now < t);
+                let held = self.held(bs.cand, now);
                 let cand = (better && !held).then_some(b);
                 if self.hysteresis.observe(now, cand) && settled || chosen && !held {
                     tracing::info!(chosen, "moving to a better PoP");
@@ -807,7 +803,7 @@ impl LinkManager {
         self.events.push(MgrEvent::ActiveChanged { pop, epoch });
     }
 
-    fn process_link_events(&mut self, now: Ms, _ctx: &mut Ctx<'_>) {
+    fn process_link_events(&mut self, now: Ms) {
         let mut evs = Vec::new();
         for s in &mut self.slots {
             for e in s.link.take_events() {

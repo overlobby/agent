@@ -413,7 +413,7 @@ fn load_pop_list(a: &RunArgs, cfg: &Config, paths: &Paths, trusted: &[overlobby_
                 }
                 Some((c, _)) if c.list.serial == loaded.list.serial => {}
                 _ => {
-                    let secs = crate::time::unix_ms(std::time::SystemTime::now()) / 1000;
+                    let secs = crate::time::unix_s();
                     if let Err(e) = poplist::store_cache(paths, &loaded, secs) {
                         tracing::warn!("cannot cache the PoP list: {e}");
                     }
@@ -427,14 +427,14 @@ fn load_pop_list(a: &RunArgs, cfg: &Config, paths: &Paths, trusted: &[overlobby_
     if let Some(l) = poplist::builtin(trusted) {
         if cached.as_ref().is_none_or(|(c, _)| c.list.serial < l.list.serial) {
             // Boost routing reads the cached one.
-            if let Err(e) = poplist::store_cache(paths, &l, crate::time::unix_ms(std::time::SystemTime::now()) / 1000) {
+            if let Err(e) = poplist::store_cache(paths, &l, crate::time::unix_s()) {
                 tracing::warn!("cannot cache the PoP list: {e}");
             }
             return Ok(l);
         }
     }
     if let Some((c, fetched)) = cached {
-        let age_days = (crate::time::unix_ms(std::time::SystemTime::now()) / 1000).saturating_sub(fetched) / 86_400;
+        let age_days = crate::time::unix_s().saturating_sub(fetched) / 86_400;
         if age_days > 30 {
             tracing::warn!("the PoP list is {age_days} days old (no newer list was reachable); still using it");
         }

@@ -297,7 +297,7 @@ mod tests {
     fn synack_is_held_until_released_and_mss_follows_mtu() {
         let mut st = Stack::new(1, 1280, 0);
         let key = (sa("203.0.113.5:40000"), sa("198.51.100.1:30001"));
-        let syn = build_tcp(key.0, key.1, 1000, 0, TCP_SYN, Some(1460));
+        let syn = extend_tcp(&build_tcp(key.0, key.1, 1000, 0, TCP_SYN), &[2, 4, 5, 180], &[]);
         let h = st.open(key, 65_536, &syn).unwrap();
         st.push(syn);
         st.poll(0);
@@ -321,20 +321,20 @@ mod tests {
         let public = sa("198.51.100.1:30001");
         let (a, b, c) = (sa("203.0.113.5:40000"), sa("203.0.113.6:40000"), sa("203.0.113.7:40000"));
         let mut st = Stack::new(1, 1400, 0);
-        let mut bad = build_tcp(a, public, 1000, 0, TCP_SYN, None);
+        let mut bad = build_tcp(a, public, 1000, 0, TCP_SYN);
         bad[36] ^= 0xff;
         let ha = st.open((a, public), 65_536, &bad).unwrap();
         st.push(bad);
-        let syn_b = build_tcp(b, public, 2000, 0, TCP_SYN, None);
+        let syn_b = build_tcp(b, public, 2000, 0, TCP_SYN);
         let hb = st.open((b, public), 65_536, &syn_b).unwrap();
         st.push(syn_b);
         // C's socket is made, then C resets the handshake, then B's SYN
         // comes again.
-        let syn_c = build_tcp(c, public, 3000, 0, TCP_SYN, None);
+        let syn_c = build_tcp(c, public, 3000, 0, TCP_SYN);
         let hc = st.open((c, public), 65_536, &syn_c).unwrap();
         st.push(syn_c);
-        st.push(build_tcp(c, public, 3001, 0, TCP_RST, None));
-        st.push(build_tcp(b, public, 2000, 0, TCP_SYN, None));
+        st.push(build_tcp(c, public, 3001, 0, TCP_RST));
+        st.push(build_tcp(b, public, 2000, 0, TCP_SYN));
         st.poll(0);
         assert_eq!(st.socket(ha).state(), tcp::State::Closed);
         assert_eq!(st.socket(hc).state(), tcp::State::Closed);
@@ -346,7 +346,7 @@ mod tests {
     #[test]
     fn unknown_connection_gets_rst() {
         let mut st = Stack::new(1, 1400, 0);
-        st.push(build_tcp(sa("203.0.113.5:40000"), sa("198.51.100.1:30001"), 5, 9, TCP_ACK, None));
+        st.push(build_tcp(sa("203.0.113.5:40000"), sa("198.51.100.1:30001"), 5, 9, TCP_ACK));
         st.poll(0);
         let out = st.take_tx();
         assert_eq!(out.len(), 1);
@@ -360,7 +360,7 @@ mod tests {
         for rescue in [true, false] {
             let mut st = Stack::new(1, 1400, 0);
             let key = (sa("203.0.113.5:40000"), sa("198.51.100.1:30001"));
-            let mut syn = build_tcp(key.0, key.1, 1000, 0, TCP_SYN, None);
+            let mut syn = build_tcp(key.0, key.1, 1000, 0, TCP_SYN);
             // Window scaling is only used if the player offers it: swap in a
             // SYN with that option (scale 7, padded).
             syn = extend_tcp(&syn, &[3, 3, 7, 1], &[]);
@@ -414,7 +414,7 @@ mod tests {
         let mut st = Stack::new(1, 1400, 0);
         let key = (sa("203.0.113.5:40000"), sa("198.51.100.1:30001"));
         // With the option that allows selective acknowledgements (padded).
-        let syn = extend_tcp(&build_tcp(key.0, key.1, 1000, 0, TCP_SYN, None), &[4, 2, 1, 1], &[]);
+        let syn = extend_tcp(&build_tcp(key.0, key.1, 1000, 0, TCP_SYN), &[4, 2, 1, 1], &[]);
         let h = st.open(key, 65_536, &syn).unwrap();
         st.push(syn);
         st.socket(h).pause_synack(false);

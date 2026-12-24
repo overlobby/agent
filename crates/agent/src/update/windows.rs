@@ -114,7 +114,7 @@ pub fn apply(to: &str, serving: bool, asked: bool) -> anyhow::Result<()> {
         Ok(Outcome::Done) => tracing::info!("version {version} is running"),
         Ok(Outcome::Undone) => {
             tracing::error!("version {version} did not work; version {} is back", current());
-            st.skip(version, super::now_s());
+            st.skip(version, crate::time::unix_s());
         }
         Err(e) => {
             tracing::error!("{e:#}");

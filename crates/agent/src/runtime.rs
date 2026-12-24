@@ -37,7 +37,7 @@ use crate::quality::{Inputs, LinkInfo, LocalProbe, PlayersDoc, Quality};
 use crate::platform::udp;
 use crate::saver::Saver;
 use crate::status::{FailoverView, LinkView, OtherPop, PopListView, Status};
-use crate::time::{Clock, Ms};
+use crate::time::{unix_s, Clock, Ms};
 use crate::tunnels::Table;
 use crate::{poplist, tunnels};
 
@@ -410,10 +410,6 @@ fn spawn_reader(sock: Arc<UdpSocket>, id: SlotId, tx: mpsc::Sender<Input>) -> Jo
             }
         }
     })
-}
-
-fn unix_s() -> u64 {
-    crate::time::unix_ms(SystemTime::now()) / 1000
 }
 
 fn os_description() -> String {
@@ -845,7 +841,7 @@ impl Agent {
                 match r {
                     Ok(Some(l)) => {
                         tracing::info!(serial = l.list.serial, source = %l.source, "newer PoP list accepted");
-                        let secs = crate::time::unix_ms(SystemTime::now()) / 1000;
+                        let secs = unix_s();
                         let (paths, list) = (self.paths.clone(), l.clone());
                         self.saver.run(move || {
                             if let Err(e) = poplist::store_cache(&paths, &list, secs) {

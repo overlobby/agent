@@ -34,6 +34,11 @@ impl Default for Clock {
     }
 }
 
+/// Wall-clock seconds since the Unix epoch, now.
+pub fn unix_s() -> u64 {
+    unix_ms(SystemTime::now()) / 1000
+}
+
 /// Wall-clock milliseconds since the Unix epoch (0 if the clock is before
 /// 1970). Used for link epochs and handshake timestamps only.
 pub fn unix_ms(t: SystemTime) -> u64 {

@@ -62,7 +62,7 @@ pub fn check_base_url(url: &str) -> Result<String, HttpError> {
     } else if let Some(r) = url.strip_prefix("http://") {
         let host = authority.unwrap_or("");
         let host = host.rsplit_once(':').map_or(host, |(h, _)| h);
-        if !(host == "localhost" || host == "[::1]" || host.parse::<std::net::Ipv4Addr>().is_ok_and(|a| a.is_loopback())) {
+        if !is_loopback_host(host) {
             return Err(HttpError::BadUrl(format!("{url} must start with https:// (plain http is allowed only to this machine)")));
         }
         r

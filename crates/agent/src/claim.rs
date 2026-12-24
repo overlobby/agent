@@ -46,7 +46,7 @@ impl Clock for RealClock {
         self.0.elapsed()
     }
     fn wall_secs(&self) -> u64 {
-        crate::time::unix_ms(std::time::SystemTime::now()) / 1000
+        crate::time::unix_s()
     }
 }
 

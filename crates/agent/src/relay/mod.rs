@@ -1118,7 +1118,7 @@ impl Relay {
 mod tests {
     use super::*;
     use crate::config::{LocalTarget, UdpProxyProtocol};
-    use crate::datapath::packet::{build_tcp, build_udp, parse, TCP_RST};
+    use crate::datapath::packet::{build_tcp, build_udp, extend_tcp, parse, TCP_RST};
     use crate::tunnels::Local;
     use overlobby_proto::control::{EndpointRecord, PoolAddress, TunnelList};
 
@@ -1149,7 +1149,7 @@ mod tests {
     }
 
     fn syn(from: SocketAddrV4) -> Vec<u8> {
-        build_tcp(from, SocketAddrV4::new(POOL, 30001), 100, 0, TCP_SYN, Some(1400))
+        extend_tcp(&build_tcp(from, SocketAddrV4::new(POOL, 30001), 100, 0, TCP_SYN), &[2, 4, 5, 120], &[])
     }
 
     /// The agent loop always runs the stack after input, before a connect
@@ -1271,7 +1271,7 @@ mod tests {
         // One player completes the handshake; the others never do.
         let synack = l.out.iter().map(|(_, p)| p).find(|p| parse(p).unwrap().dst_sock() == Some(player(1, 1000))).unwrap();
         let seq = u32::from_be_bytes(synack[24..28].try_into().unwrap());
-        l.inbound(20, 1, &build_tcp(player(1, 1000), SocketAddrV4::new(POOL, 30001), 101, seq.wrapping_add(1), TCP_ACK, None)).unwrap();
+        l.inbound(20, 1, &build_tcp(player(1, 1000), SocketAddrV4::new(POOL, 30001), 101, seq.wrapping_add(1), TCP_ACK)).unwrap();
         for now in (20..10_500).step_by(500) {
             l.poll(now);
         }
@@ -1289,7 +1289,7 @@ mod tests {
         l.inbound(0, 1, &syn(player(ip, 1000))).unwrap();
         connected(&mut l, &mut rx, 10).await;
         let seq = u32::from_be_bytes(l.out[0].1[24..28].try_into().unwrap()).wrapping_add(1);
-        l.inbound(20, 1, &build_tcp(player(ip, 1000), SocketAddrV4::new(POOL, 30001), 101, seq, TCP_ACK, None)).unwrap();
+        l.inbound(20, 1, &build_tcp(player(ip, 1000), SocketAddrV4::new(POOL, 30001), 101, seq, TCP_ACK)).unwrap();
         l.poll(20);
         let (s, _) = server.accept().await.unwrap();
         (l, rx, s, seq)
@@ -1308,7 +1308,7 @@ mod tests {
         drop(server);
         run_for(&mut l, 100).await;
         // The player acknowledges the server's FIN, and then says nothing.
-        let ack = build_tcp(player(1, 1000), SocketAddrV4::new(POOL, 30001), 101, seq.wrapping_add(1), TCP_ACK, None);
+        let ack = build_tcp(player(1, 1000), SocketAddrV4::new(POOL, 30001), 101, seq.wrapping_add(1), TCP_ACK);
         l.inbound(200, 1, &ack).unwrap();
         for now in (200..59_000).step_by(1_000) {
             l.poll(now);
@@ -1332,7 +1332,7 @@ mod tests {
         let public = SocketAddrV4::new(POOL, 30001);
         let ack = packet::build_ack(player(1, 1000), public, 101, seq.wrapping_add(1), 60_000);
         l.inbound(200, 1, &packet::extend_tcp(&ack, &[], &[7; 1000])).unwrap();
-        l.inbound(200, 1, &build_tcp(player(1, 1000), public, 1101, seq.wrapping_add(1), TCP_ACK | packet::TCP_FIN, None)).unwrap();
+        l.inbound(200, 1, &build_tcp(player(1, 1000), public, 1101, seq.wrapping_add(1), TCP_ACK | packet::TCP_FIN)).unwrap();
         run_for(&mut l, 200).await;
         let mut got = Vec::new();
         server.read_to_end(&mut got).await.unwrap();
@@ -1436,7 +1436,7 @@ mod tests {
         // 1 starts a handshake and resets it, with 2's SYN right behind.
         l.inbound(0, 1, &syn(player(1, 1000))).unwrap();
         l.poll(0);
-        l.inbound(1, 1, &build_tcp(player(1, 1000), public, 101, 0, TCP_RST, None)).unwrap();
+        l.inbound(1, 1, &build_tcp(player(1, 1000), public, 101, 0, TCP_RST)).unwrap();
         l.inbound(1, 1, &syn(player(2, 1000))).unwrap();
         // 3's SYN is broken, and 4's follows.
         let mut bad = syn(player(3, 1000));
@@ -1473,7 +1473,7 @@ mod tests {
         l.inbound(0, 1, &syn(player(1, 1000))).unwrap();
         connected(&mut l, &mut rx, 0).await;
         let seq = synack_seq(&l, player(1, 1000)).unwrap().wrapping_add(1);
-        l.inbound(1, 1, &build_tcp(player(1, 1000), public, 101, seq, TCP_ACK, None)).unwrap();
+        l.inbound(1, 1, &build_tcp(player(1, 1000), public, 101, seq, TCP_ACK)).unwrap();
         l.poll(1);
         for ip in 10..19 {
             l.inbound(2, 1, &syn(player(ip, 1000))).unwrap();
@@ -1534,7 +1534,7 @@ mod tests {
     #[tokio::test]
     async fn a_stray_segment_is_reset() {
         let (mut l, _rx) = relay("127.0.0.1:1".parse().unwrap(), opts());
-        let stray = build_tcp(player(1, 1000), SocketAddrV4::new(POOL, 30001), 5, 9, TCP_ACK, None);
+        let stray = build_tcp(player(1, 1000), SocketAddrV4::new(POOL, 30001), 5, 9, TCP_ACK);
         l.inbound(0, 3, &stray).unwrap();
         let (pop, p) = l.out.pop().unwrap();
         assert_eq!((pop, parse(&p).unwrap().tcp_flags), (3, Some(TCP_RST)));

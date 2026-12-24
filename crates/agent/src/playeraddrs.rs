@@ -11,7 +11,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use crate::relay::loopback::LoopbackPool;
 use crate::paths::write_atomic;
@@ -21,8 +20,7 @@ const LINE: u64 = 38;
 
 /// Days since 1970.
 fn today() -> u32 {
-    let secs = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    u32::try_from(secs / 86_400).unwrap_or(u32::MAX)
+    u32::try_from(crate::time::unix_s() / 86_400).unwrap_or(u32::MAX)
 }
 
 pub struct PlayerAddrs {

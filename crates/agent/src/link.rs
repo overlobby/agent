@@ -94,19 +94,18 @@ impl TaiSource {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
-    Idle,
     Discovering,
     Handshaking,
     Up,
     Backoff,
     Refused,
+    /// Or not started yet.
     Closed,
 }
 
 impl State {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Idle => "idle",
             Self::Discovering => "discovering",
             Self::Handshaking => "handshaking",
             Self::Up => "up",
@@ -409,7 +408,7 @@ impl Link {
     pub fn new(target: PopTarget, role: LinkRole, epoch: u64) -> Self {
         Self {
             target,
-            state: State::Idle,
+            state: State::Closed,
             role,
             epoch,
             session: None,
@@ -807,7 +806,7 @@ impl Link {
     /// Timers. Call at least by [`Link::next_wakeup`].
     pub fn poll(&mut self, now: Ms, ctx: &mut Ctx<'_>) {
         match self.state {
-            State::Idle | State::Closed => {}
+            State::Closed => {}
             State::Discovering => {
                 if self.ping.is_none_or(|(_, t)| now.saturating_sub(t) >= PING_RETRY_MS) {
                     self.send_ping(now, ctx);
@@ -921,7 +920,7 @@ impl Link {
     pub fn next_wakeup(&self, now: Ms) -> Ms {
         let soon = now + 1_000;
         match self.state {
-            State::Idle | State::Closed => now + 60_000,
+            State::Closed => now + 60_000,
             State::Discovering => self.ping.map_or(now, |(_, t)| t + PING_RETRY_MS),
             State::Backoff | State::Refused => self.next_try,
             State::Handshaking => self.pending.as_ref().map_or(now, |p| p.last_sent + HANDSHAKE_RETRY_MS),

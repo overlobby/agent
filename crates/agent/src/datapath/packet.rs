@@ -42,7 +42,6 @@ pub struct Packet {
     pub proto: u8,
     pub src: Ipv4Addr,
     pub dst: Ipv4Addr,
-    pub id: u16,
     /// Fragment offset in 8-byte units.
     pub frag_offset: u16,
     pub more_fragments: bool,
@@ -104,10 +103,10 @@ pub fn reset_for(pkt: &[u8], info: &Packet) -> Option<Vec<u8>> {
     let word = |off: usize| Some(u32::from_be_bytes(pkt.get(info.ihl + off..info.ihl + off + 4)?.try_into().ok()?));
     let (seq, ack) = (word(4)?, word(8)?);
     if flags & TCP_ACK != 0 {
-        return Some(build_tcp(dst, src, ack, 0, TCP_RST, None));
+        return Some(build_tcp(dst, src, ack, 0, TCP_RST));
     }
     let used = info.tcp_payload(pkt).len() as u32 + u32::from(flags & TCP_SYN != 0) + u32::from(flags & TCP_FIN != 0);
-    Some(build_tcp(dst, src, 0, seq.wrapping_add(used), TCP_RST | TCP_ACK, None))
+    Some(build_tcp(dst, src, 0, seq.wrapping_add(used), TCP_RST | TCP_ACK))
 }
 
 fn be16(b: &[u8], off: usize) -> Option<u16> {
@@ -144,7 +143,6 @@ fn parse_ipv4(pkt: &[u8]) -> Result<Packet, ParseError> {
     if total_len > pkt.len() {
         return Err(ParseError::Truncated);
     }
-    let id = be16(pkt, 4).ok_or(ParseError::Truncated)?;
     let ff = be16(pkt, 6).ok_or(ParseError::Truncated)?;
     let more_fragments = ff & 0x2000 != 0;
     let frag_offset = ff & 0x1fff;
@@ -186,7 +184,6 @@ fn parse_ipv4(pkt: &[u8]) -> Result<Packet, ParseError> {
         proto,
         src,
         dst,
-        id,
         frag_offset,
         more_fragments,
         ports,
@@ -269,33 +266,24 @@ pub fn build_tcp(
     seq: u32,
     ack: u32,
     flags: u8,
-    mss: Option<u16>,
 ) -> Vec<u8> {
-    let opt = if mss.is_some() { 4 } else { 0 };
-    let total = 40 + opt;
-    let mut p = vec![0u8; total];
-    ipv4_header(&mut p, total, PROTO_TCP, *src.ip(), *dst.ip(), 0);
+    let mut p = vec![0u8; 40];
+    ipv4_header(&mut p, 40, PROTO_TCP, *src.ip(), *dst.ip(), 0);
     let t = &mut p[20..];
     t[0..2].copy_from_slice(&src.port().to_be_bytes());
     t[2..4].copy_from_slice(&dst.port().to_be_bytes());
     t[4..8].copy_from_slice(&seq.to_be_bytes());
     t[8..12].copy_from_slice(&ack.to_be_bytes());
-    t[12] = (((20 + opt) / 4) as u8) << 4;
+    t[12] = 5 << 4;
     t[13] = flags;
     t[14..16].copy_from_slice(&64240u16.to_be_bytes());
-    if let Some(m) = mss {
-        t[20] = 2;
-        t[21] = 4;
-        t[22..24].copy_from_slice(&m.to_be_bytes());
-    }
-    let c = fold(sum16(&p[20..], pseudo_sum(*src.ip(), *dst.ip(), PROTO_TCP, 20 + opt)));
-    p[36..38].copy_from_slice(&c.to_be_bytes());
+    tcp_checksum(&mut p);
     p
 }
 
 /// Builds a bare acknowledgement with the given window field.
 pub fn build_ack(src: SocketAddrV4, dst: SocketAddrV4, seq: u32, ack: u32, window: u16) -> Vec<u8> {
-    let mut p = build_tcp(src, dst, seq, ack, TCP_ACK, None);
+    let mut p = build_tcp(src, dst, seq, ack, TCP_ACK);
     p[34..36].copy_from_slice(&window.to_be_bytes());
     tcp_checksum(&mut p);
     p
@@ -385,7 +373,7 @@ mod tests {
 
     #[test]
     fn tcp_build_and_parse() {
-        let p = build_tcp(sa("203.0.113.5:40000"), sa("198.51.100.1:30002"), 1, 0, TCP_SYN, Some(1460));
+        let p = extend_tcp(&build_tcp(sa("203.0.113.5:40000"), sa("198.51.100.1:30002"), 1, 0, TCP_SYN), &[2, 4, 5, 180], &[]);
         assert!(checksums_ok(&p));
         assert!(parse(&p).unwrap().is_tcp_syn());
         assert_eq!(tcp_mss(&p), Some(1460));
@@ -413,7 +401,7 @@ mod tests {
         p[3] = 200;
         assert_eq!(parse(&p), Err(ParseError::Truncated));
         // Every prefix and random bytes: no panic.
-        let good = build_tcp(sa("1.2.3.4:1"), sa("5.6.7.8:2"), 1, 2, TCP_SYN, Some(1400));
+        let good = extend_tcp(&build_tcp(sa("1.2.3.4:1"), sa("5.6.7.8:2"), 1, 2, TCP_SYN), &[2, 4, 5, 120], &[]);
         for n in 0..good.len() {
             let _ = parse(&good[..n]);
             let _ = tcp_mss(&good[..n]);
