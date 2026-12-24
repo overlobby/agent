@@ -796,14 +796,12 @@ impl Agent {
                 let (key, value) = to.key_value();
                 tracing::info!(tunnel = id, "{key} set to {value} from the app");
                 self.relay.table().set_proxy(id, to);
-                self.saver.run(tunnels::store_cache(&self.paths, &self.relay.core.table));
                 self.health_next = now;
                 let _ = done.send(());
             }
             Input::SetExtra(id, profile, port, done) => {
                 tracing::info!(tunnel = id, "extra port {profile} set to {port} from the app");
                 self.relay.table().set_extra(id, &profile, port);
-                self.saver.run(tunnels::store_cache(&self.paths, &self.relay.core.table));
                 self.relay.core.retarget(id);
                 let _ = done.send(());
             }
@@ -1210,10 +1208,6 @@ impl Agent {
         let table = self.relay.table();
         let after = table.describe();
         note_server_changes(&self.events, &before, &after);
-        // A new version of the list or of who may join leaves the file as it is.
-        if before != after {
-            self.saver.run(tunnels::store_cache(&self.paths, table));
-        }
         for t in after {
             tracing::info!(
                 tunnel = t.tunnel_id,
@@ -1290,7 +1284,6 @@ impl Agent {
         if table.locals.get(&id).is_some_and(|l| l.addr.is_none()) {
             self.resolve_next = now;
         }
-        self.saver.run(tunnels::store_cache(&self.paths, &self.relay.core.table));
         self.relay.core.retarget(id);
         self.health_next = now;
         self.mgr.status_changed();

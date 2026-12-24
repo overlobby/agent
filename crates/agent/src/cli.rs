@@ -454,7 +454,7 @@ fn drop_privileges(paths: &Paths, sock_path: &Path) -> anyhow::Result<()> {
             // cannot swap what root chowns here.
             privileges::chown(sock_path, t);
             let _ = privileges::own_dir(&paths.runtime, Some(t.gid));
-            // The PoP-list and tunnel caches are rewritten after the drop.
+            // The PoP-list cache is rewritten after the drop.
             if let Err(e) = privileges::hand_over_dir(&paths.state, t) {
                 tracing::warn!("cannot hand {} over to {}: {e}", paths.state.display(), t.name);
             }

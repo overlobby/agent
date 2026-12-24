@@ -1,6 +1,6 @@
 //! The tunnel table: public endpoints from the PoP's
 //! `SessionInfo`, merged with local targets that only this machine's config
-//! may set. The merged table is cached so the agent can show it offline.
+//! may set.
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::{Ipv4Addr, SocketAddrV4, ToSocketAddrs};
@@ -501,12 +501,6 @@ pub struct TunnelView {
     pub note: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
-struct CacheFile {
-    config_version: u64,
-    tunnels: Vec<TunnelView>,
-}
-
 /// How many ports a tunnel's views span, counted from its first public port.
 pub fn port_span(views: &[&TunnelView]) -> u16 {
     let own = || views.iter().filter(|v| !v.hostname_routed && !v.extra).filter_map(|v| Some((v.public_port()?, v.port_count.max(1))));
@@ -517,22 +511,6 @@ pub fn port_span(views: &[&TunnelView]) -> u16 {
 impl TunnelView {
     pub fn public_port(&self) -> Option<u16> {
         self.public.as_deref()?.rsplit_once(':')?.1.parse().ok()
-    }
-}
-
-/// The write that saves the tunnels, for [`crate::saver`].
-pub fn store_cache(paths: &crate::paths::Paths, t: &Table) -> impl FnOnce() + Send + 'static {
-    let c = CacheFile {
-        config_version: t.list.config_version,
-        tunnels: t.describe(),
-    };
-    let file = paths.tunnels();
-    move || {
-        if let Ok(text) = toml::to_string(&c) {
-            if let Err(e) = crate::paths::write_atomic(&file, text.as_bytes(), 0o644) {
-                tracing::debug!("cannot write tunnel cache: {e}");
-            }
-        }
     }
 }
 

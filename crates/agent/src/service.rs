@@ -419,7 +419,6 @@ fn bring_over(old: &Paths, new: &Paths) -> anyhow::Result<bool> {
         (old.config.clone(), new.config.clone()),
         (old.claim(), new.claim()),
         (old.pops(), new.pops()),
-        (old.tunnels(), new.tunnels()),
         (old.identity(), new.identity()),
     ] {
         match std::fs::symlink_metadata(&from) {

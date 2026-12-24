@@ -150,9 +150,6 @@ impl Paths {
     pub fn player_history(&self) -> PathBuf {
         self.state.join("player-history.txt")
     }
-    pub fn tunnels(&self) -> PathBuf {
-        self.state.join("tunnels.toml")
-    }
     /// Whether the user wants boost routing.
     pub fn boost_setting(&self) -> PathBuf {
         self.state.join("boost.toml")
