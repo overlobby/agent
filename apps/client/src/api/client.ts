@@ -33,6 +33,9 @@ export class LocalApiError extends Error {
   }
 }
 
+/** What went wrong, for the words about it. */
+export const codeOf = (error: unknown): ClientErrorCode => (error instanceof LocalApiError ? error.code : 'unexpected')
+
 /** It runs, but did not answer in time: it may still be serving players. */
 export const isBusy = (e: unknown): boolean => e instanceof LocalApiError && (e.code === 'stopping' || e.code === 'timeout')
 

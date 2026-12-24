@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Icon } from '../ui/index.ts'
-import { LocalApiError } from '../api/client.ts'
+import { codeOf } from '../api/client.ts'
 import { useCancelClaim, useClaim, useStartClaim, useStatus } from '../api/queries.ts'
 import type { Claim } from '../api/types.ts'
 import { Button, Copy, Details, Spinner } from '../components/bits.tsx'
@@ -58,7 +58,7 @@ function Start({ claim }: { claim: Claim }) {
   const busy = claim.state === 'starting' || start.isPending
   const failed = claim.state === 'failed'
   const problem = start.isError
-    ? startError(start.error instanceof LocalApiError ? start.error.code : 'unexpected')
+    ? startError(codeOf(start.error))
     : failed && claim.error
       ? claimError(claim.error.code)
       : null

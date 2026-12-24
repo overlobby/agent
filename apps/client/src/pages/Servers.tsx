@@ -94,7 +94,7 @@ function Row({ server, servers, games, status }: { server: Server; servers: Serv
   return (
     <li className="server" aria-labelledby={`server-${server.id}`}>
       <span title={game}>
-        <GameBadge decorative game={server.game?.profile ?? 'custom'} name={game} size="md" />
+        <GameBadge game={server.game?.profile ?? 'custom'} name={game} />
       </span>
       <div className="server__text">
         <h2 id={`server-${server.id}`}>

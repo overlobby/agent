@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { GameBadge, gameAuraStyle, Icon } from '../ui/index.ts'
-import { LocalApiError } from '../api/client.ts'
+import { codeOf } from '../api/client.ts'
 import { useConnections, useGames, useServers, useSetPort, useWebsite } from '../api/queries.ts'
 import type { Server, Status } from '../api/types.ts'
 import { answer } from '../fix.ts'
@@ -40,7 +40,7 @@ export function Fix({ server, status, onAskPort }: { server: Server; status: Sta
     save.mutate({ id: server.id, port: Number(a.ports.to) }, { onSuccess: () => setSettling(true) })
   }
   // Only about the port it tried: the one to use may be another by now.
-  const error = save.isError && a.action && save.variables.port === Number(a.ports?.to) ? portError(save.error instanceof LocalApiError ? save.error.code : 'unexpected') : null
+  const error = save.isError && a.action && save.variables.port === Number(a.ports?.to) ? portError(codeOf(save.error)) : null
   return (
     <section className="fix" aria-label="Can players join?">
       <Banner server={server} />
@@ -111,7 +111,7 @@ function Banner({ server }: { server: Server }) {
   const state = serverState(server)
   return (
     <div className="fix__art" style={gameAuraStyle(profile)}>
-      <GameBadge game={profile} name={game} size="xl" decorative />
+      <GameBadge game={profile} name={game} />
       <div className="fix__game">
         <p>{game}</p>
         <p className="fix__pill">

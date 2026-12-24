@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { Icon } from '../ui/index.ts'
-import { LocalApiError } from '../api/client.ts'
+import { codeOf } from '../api/client.ts'
 import { useReportBug, useStatus } from '../api/queries.ts'
 import { reportContents, reportError } from '../words.ts'
 import { Button, Spinner } from './bits.tsx'
@@ -99,7 +99,7 @@ function Form({ message, setMessage, report, send, close }: { message: string; s
     }
     send()
   }
-  const problem = empty ? 'Say what went wrong first.' : report.isError ? reportError(report.error instanceof LocalApiError ? report.error.code : 'unexpected') : null
+  const problem = empty ? 'Say what went wrong first.' : report.isError ? reportError(codeOf(report.error)) : null
   return (
     <form onSubmit={submit} noValidate>
       <h2 id="report-title">Report a bug</h2>

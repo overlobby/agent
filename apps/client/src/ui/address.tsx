@@ -8,7 +8,7 @@ import { cx } from './cx.ts'
  * inline-block, so the line breaks before the port first, and the host
  * only breaks at its own dots when it can't fit on a line by itself.
  */
-export function Address({ value, className, id }: { value: string; className?: string; id?: string }) {
+export function Address({ value }: { value: string }) {
   const m = /^(.*?)(:\d{1,5})$/.exec(value)
   const host = m ? m[1]! : value
   const port = m ? m[2]! : null
@@ -24,7 +24,7 @@ export function Address({ value, className, id }: { value: string; className?: s
   ))
   return (
     // The length lets a card pick the size that fits on one line.
-    <code id={id} style={{ '--address-chars': value.length } as CSSProperties} className={cx('ui-address', port !== null && 'ui-address--port', value.length > 24 && 'ui-address--long', value.length > 34 && 'ui-address--xlong', className)}>
+    <code style={{ '--address-chars': value.length } as CSSProperties} className={cx('ui-address', port !== null && 'ui-address--port', value.length > 24 && 'ui-address--long', value.length > 34 && 'ui-address--xlong')}>
       {port === null ? (
         hostNodes
       ) : (
@@ -64,25 +64,20 @@ async function writeClipboard(text: string) {
   }
 }
 
-/** Copies text; the state returns to idle after `resetMs`. Each successful copy bumps `count` (to replay animations). */
-export function useCopy(resetMs = 2400) {
+/** Copies text; the state returns to idle after a moment. */
+export function useCopy() {
   const [state, setState] = useState<CopyState>('idle')
-  const [count, setCount] = useState(0)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
-  const copy = useCallback(
-    async (text: string) => {
-      clearTimeout(timer.current)
-      try {
-        await writeClipboard(text)
-        setState('copied')
-        setCount((c) => c + 1)
-      } catch {
-        setState('failed')
-      }
-      timer.current = setTimeout(() => setState('idle'), resetMs)
-    },
-    [resetMs],
-  )
-  return { state, count, copy }
+  const copy = useCallback(async (text: string) => {
+    clearTimeout(timer.current)
+    try {
+      await writeClipboard(text)
+      setState('copied')
+    } catch {
+      setState('failed')
+    }
+    timer.current = setTimeout(() => setState('idle'), 1800)
+  }, [])
+  return { state, copy }
 }

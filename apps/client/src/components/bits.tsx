@@ -12,7 +12,7 @@ export function Spinner() {
 /** A value with its copy button. The value stays selectable, so it can be copied by hand too. */
 /** `address`: a game's address, which wraps after the game's name or before its port. */
 export function Copy({ value, label, address = false, className = '' }: { value: string; label: string; address?: boolean; className?: string }) {
-  const { state, copy } = useCopy(1800)
+  const { state, copy } = useCopy()
   return (
     <span className={`copy is-${state} ${className}`}>
       {address ? <Address value={value} /> : <code>{value}</code>}
@@ -23,6 +23,15 @@ export function Copy({ value, label, address = false, className = '' }: { value:
         {state === 'copied' ? 'Copied to your clipboard.' : state === 'failed' ? 'That didn’t copy. Select the text and copy it yourself.' : ''}
       </span>
     </span>
+  )
+}
+
+/** `as`: what holds words here. */
+export function SaveFailed({ as: Tag = 'span' }: { as?: 'span' | 'p' }) {
+  return (
+    <Tag role="alert" className="is-bad">
+      This didn’t save. Try again.
+    </Tag>
   )
 }
 

@@ -1,7 +1,5 @@
 import { CELL, ROWS, TOP } from './land.ts'
 
-export { overlaps, type Box } from './box.ts'
-
 // The dotted map of the world behind a route. Imported on its own
 // (ui/map/index.ts), because the land is 30 kB.
 
@@ -15,6 +13,9 @@ export interface MapView {
 }
 export type Point = { x: number; y: number }
 export type Place = { lon: number; lat: number }
+export type Box = { x: number; y: number; w: number; h: number }
+
+export const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 
 const rad = (deg: number) => (deg * Math.PI) / 180
 const mercY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + rad(Math.max(-84, Math.min(84, lat))) / 2))

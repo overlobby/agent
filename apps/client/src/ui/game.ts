@@ -12,18 +12,16 @@ export interface GameIdentity {
   /** The tile's colours. */
   from: string
   to: string
-  /** Short edition label shown beside the name when two games share a family. */
-  edition: string | null
 }
 
 const KNOWN: Record<string, GameIdentity> = {
-  'minecraft-java': { from: '#4fd06a', to: '#16602f', edition: 'Java' },
-  'minecraft-bedrock': { from: '#4cc3d6', to: '#165369', edition: 'Bedrock' },
-  terraria: { from: '#6aa8ff', to: '#2340b3', edition: null },
-  factorio: { from: '#ffa04a', to: '#a6401a', edition: null },
-  'generic-tcp': { from: '#a3abcf', to: '#3d4366', edition: 'TCP' },
-  'generic-tcp-udp': { from: '#8fc7ee', to: '#2b5580', edition: 'TCP + UDP' },
-  'generic-udp': { from: '#c7a4ff', to: '#5833b8', edition: 'UDP' },
+  'minecraft-java': { from: '#4fd06a', to: '#16602f' },
+  'minecraft-bedrock': { from: '#4cc3d6', to: '#165369' },
+  terraria: { from: '#6aa8ff', to: '#2340b3' },
+  factorio: { from: '#ffa04a', to: '#a6401a' },
+  'generic-tcp': { from: '#a3abcf', to: '#3d4366' },
+  'generic-tcp-udp': { from: '#8fc7ee', to: '#2b5580' },
+  'generic-udp': { from: '#c7a4ff', to: '#5833b8' },
 }
 
 /** Monogram colours for games without their own identity. */
@@ -45,5 +43,5 @@ function hash(s: string): number {
 export function gameIdentity(gameId: string | null | undefined): GameIdentity {
   if (gameId && KNOWN[gameId]) return KNOWN[gameId]
   const [from, to] = FALLBACK[hash(gameId ?? '') % FALLBACK.length]!
-  return { from, to, edition: null }
+  return { from, to }
 }

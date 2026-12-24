@@ -40,7 +40,7 @@ function Live() {
       {s.state === 'not_set_up' ? (
         <Setup />
       ) : (
-        <Shell status={s}>
+        <Shell status={s} under={down !== null}>
           <Routes>
             <Route index element={<Overview status={s} />} />
             <Route path="games" element={<Servers status={s} />} />

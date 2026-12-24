@@ -1,20 +1,9 @@
-import { cx } from './cx.ts'
-import { Icon } from './Icon.tsx'
-
 export type PingQuality = 'good' | 'ok' | 'bad' | 'unknown'
 
-/** Game-ping thresholds in ms: below `good` is good, below `ok` is OK, else slow. */
-export interface PingThresholds {
-  good: number
-  ok: number
-}
-export const DEFAULT_PING_THRESHOLDS: PingThresholds = { good: 60, ok: 120 }
-
-export function pingQuality(ms: number | null | undefined, t: PingThresholds = DEFAULT_PING_THRESHOLDS): PingQuality {
+/** Below 60 ms is good, below 120 is OK, else slow. */
+export function pingQuality(ms: number | null | undefined): PingQuality {
   if (ms == null || !Number.isFinite(ms)) return 'unknown'
-  if (ms < t.good) return 'good'
-  if (ms < t.ok) return 'ok'
-  return 'bad'
+  return ms < 60 ? 'good' : ms < 120 ? 'ok' : 'bad'
 }
 
 /** How much packet loss (percent) matters to a player. */
@@ -28,7 +17,7 @@ export function formatPercent(n: number) {
   return `${n > 0 && n < 10 ? n.toFixed(1) : Math.round(n)} %`
 }
 
-const QUALITY_WORD: Record<PingQuality, string> = { good: 'Good', ok: 'OK', bad: 'Slow', unknown: 'Unknown' }
+const QUALITY_WORD = { good: 'good', ok: 'ok', bad: 'slow' }
 const QUALITY_BARS: Record<PingQuality, number> = { good: 3, ok: 2, bad: 1, unknown: 0 }
 
 /** "18 ms". A real value under half a millisecond is "<1 ms", never a made-up "0 ms". */
@@ -37,7 +26,7 @@ export function formatMs(ms: number) {
   return `${Math.round(ms)} ms`
 }
 
-function Bars({ quality, stale }: { quality: PingQuality; stale?: boolean }) {
+function Bars({ quality }: { quality: PingQuality }) {
   const lit = QUALITY_BARS[quality]
   return (
     <svg className="ui-pingb__bars" viewBox="0 0 14 12" width="14" height="12" aria-hidden="true">
@@ -49,62 +38,26 @@ function Bars({ quality, stale }: { quality: PingQuality; stale?: boolean }) {
           width="4"
           height={4 + i * 4}
           rx="1"
-          className={i < lit ? 'is-lit' : quality === 'unknown' || stale ? 'is-dashed' : 'is-off'}
+          className={i < lit ? 'is-lit' : quality === 'unknown' ? 'is-dashed' : 'is-off'}
         />
       ))}
     </svg>
   )
 }
 
-export interface PingBadgeProps {
-  /** Milliseconds. null/undefined = unknown (we have no measurement). */
-  ms?: number | null
-  /** The number is old: show it, marked, with `staleText` ("Measured 3 min ago"). */
-  stale?: boolean
-  staleText?: string
-  /** Force a quality (e.g. the API already classified it). Default: from thresholds. */
-  quality?: PingQuality
-  thresholds?: PingThresholds
-  /** Show the quality word ("Good") after the number. Always present for screen readers. */
-  showWord?: boolean
-  /** Prefix for screen readers, e.g. "Your ping". */
-  label?: string
-  size?: 'sm' | 'md'
-  className?: string
-}
-
 /**
- * A latency value. Never colour alone: the bars (3 good, 2 OK, 1 slow, none
+ * A latency value; without `ms` we have no measurement. `label` says for screen
+ * readers whose it is. Never colour alone: the bars (3 good, 2 OK, 1 slow, none
  * unknown) and the word carry it too. Tabular numerals so columns line up.
  */
-export function PingBadge({ ms, stale, staleText, quality, thresholds, showWord, label, size = 'md', className }: PingBadgeProps) {
-  const q = quality ?? pingQuality(ms, thresholds)
-  const known = ms != null && Number.isFinite(ms)
-  const word = QUALITY_WORD[q]
+export function PingBadge({ ms, label }: { ms: number | null | undefined; label: string }) {
+  const q = pingQuality(ms)
   return (
-    <span className={cx('ui-pingb', `ui-pingb--${q}`, stale && 'is-stale', size === 'sm' && 'ui-pingb--sm', className)} title={stale ? staleText : undefined}>
-      {label && <span className="ui-visually-hidden">{label}: </span>}
-      <Bars quality={q} stale={stale} />
-      <span className="ui-pingb__value ui-num">{known ? formatMs(ms) : 'Unknown'}</span>
-      {known && (showWord ? <span className="ui-pingb__word">{word}</span> : <span className="ui-visually-hidden">, {word.toLowerCase()}</span>)}
-      {stale && (
-        <>
-          <Icon name="clock" size={14} />
-          <span className="ui-visually-hidden">, {staleText ?? 'not live'}</span>
-        </>
-      )}
+    <span className={`ui-pingb ui-pingb--${q}`}>
+      <span className="ui-visually-hidden">{label}: </span>
+      <Bars quality={q} />
+      <span className="ui-pingb__value ui-num">{ms != null && Number.isFinite(ms) ? formatMs(ms) : 'Unknown'}</span>
+      {q !== 'unknown' && <span className="ui-visually-hidden">, {QUALITY_WORD[q]}</span>}
     </span>
   )
-}
-
-export function sparklineSummary(values: (number | null)[], unit = 'ms') {
-  const known = values.filter((v): v is number => v != null && Number.isFinite(v))
-  if (!known.length) return 'no readings yet'
-  const lo = Math.round(Math.min(...known))
-  const hi = Math.round(Math.max(...known))
-  const last = values[values.length - 1]
-  const parts = [`lowest ${lo} ${unit}`, `highest ${hi} ${unit}`, last != null ? `latest ${Math.round(last)} ${unit}` : 'no latest reading']
-  const missing = values.length - known.length
-  if (missing) parts.push(`${missing} of ${values.length} readings missing`)
-  return parts.join(', ')
 }

@@ -1,7 +1,7 @@
 import { SegmentedControl, type Theme } from '../ui/index.ts'
 import { useUpdate } from '../api/queries.ts'
 import type { Status, Update } from '../api/types.ts'
-import { Button, Copy, Item, Spinner } from '../components/bits.tsx'
+import { Button, Copy, Item, Spinner, SaveFailed } from '../components/bits.tsx'
 import { ReportBug } from '../components/ReportBug.tsx'
 import { Group, Screen } from '../components/Shell.tsx'
 import { useTheme } from '../theme.ts'
@@ -26,7 +26,7 @@ export function Settings({ status }: { status: Status }) {
     >
       <Group title="General">
         <Item label="Theme">
-          <SegmentedControl legend="Theme" hideLegend name="theme" value={theme} onChange={setTheme} options={THEMES} />
+          <SegmentedControl legend="Theme" name="theme" value={theme} onChange={setTheme} options={THEMES} />
         </Item>
         {status.update.can_install ? <AutoUpdate update={status.update} /> : null}
         <Version version={status.this_pc.version} update={status.update} />
@@ -116,13 +116,5 @@ function Version({ version, update }: { version: string; update: Update }) {
     <Item label="Version" hint={hint}>
       {version}
     </Item>
-  )
-}
-
-function SaveFailed() {
-  return (
-    <span role="alert" className="is-bad">
-      This didn’t save. Try again.
-    </span>
   )
 }

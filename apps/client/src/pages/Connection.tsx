@@ -2,11 +2,12 @@ import { useState } from 'react'
 import { Icon, type IconName } from '../ui/index.ts'
 import { useConnections, useDoctor, useEvents, useServers, useStatus } from '../api/queries.ts'
 import type { Check, EventLevel, Location } from '../api/types.ts'
-import { Button, Details, DidNotLoad, Notice, Spinner, useNow } from '../components/bits.tsx'
+import { Button, Details, DidNotLoad, Spinner, useNow } from '../components/bits.tsx'
 import { ChosenLocations, ModeSwitch, useLocationChoice } from '../components/ChosenLocations.tsx'
 import { Place } from '../components/Place.tsx'
 import { Group, Screen } from '../components/Shell.tsx'
-import { ago, checkWords, eventText, headline, isProblem, serverName, switchingSoon } from '../words.ts'
+import { ago, checkWords, eventText, isProblem, serverName, switchingSoon } from '../words.ts'
+import { NotOnline } from '../components/game-parts.tsx'
 
 /** Which location is in use, what is wrong, what happened. */
 export function Connection() {
@@ -35,12 +36,9 @@ function Locations() {
   const [all, setAll] = useState(false)
   if (c.isError) return <DidNotLoad />
   if (status && status.state !== 'online') {
-    const h = headline(status)
     return (
       <div role="status">
-        <Notice tone={h.status === 'offline' ? 'bad' : h.status === 'checking' ? 'plain' : 'warn'} icon={h.status === 'checking' ? undefined : 'alert'} title={h.title}>
-          {h.body}
-        </Notice>
+        <NotOnline status={status} link={false} />
       </div>
     )
   }

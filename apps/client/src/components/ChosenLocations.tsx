@@ -4,6 +4,7 @@ import type { Connections, Location, LocationChoice } from '../api/types.ts'
 import { chosenState, locationState } from '../words.ts'
 import { Flag, locationName, LocationPicker } from './LocationPicker.tsx'
 import { Measures } from './Measures.tsx'
+import { SaveFailed } from './bits.tsx'
 
 const far = (l: Location) => l.ping_ms ?? 1e9
 const nextDoor = (a: Location, b: Location) => a.id === b.id || (!!a.site && a.site === b.site)
@@ -36,13 +37,10 @@ export function ModeSwitch({ choice, locations, failed, choose }: Picked) {
   return (
     <div className="mode">
       {failed ? (
-        <span role="alert" className="is-bad">
-          This didn’t save. Try again.
-        </span>
+        <SaveFailed />
       ) : null}
       <SegmentedControl
         legend="Who picks the locations"
-        hideLegend
         name="location-mode"
         value={choice?.automatic === false ? 'manual' : 'automatic'}
         onChange={(v) => (v === 'manual' ? byHand() : choose({ automatic: true, primary: null, backup: null }))}

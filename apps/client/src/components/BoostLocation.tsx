@@ -1,6 +1,7 @@
 import { useSetBoost } from '../api/queries.ts'
 import type { Boost } from '../api/types.ts'
 import { boostChoiceNote } from '../words.ts'
+import { SaveFailed } from './bits.tsx'
 import { LocationPicker } from './LocationPicker.tsx'
 
 /** Where games go in: left to us, or always the same location. Saves at once. */
@@ -21,9 +22,7 @@ export function BoostLocation({ boost }: { boost: Boost }) {
         onPick={(location) => set.mutate({ location })}
       />
       {set.isError ? (
-        <p role="alert" className="is-bad">
-          This didn’t save. Try again.
-        </p>
+        <SaveFailed as="p" />
       ) : note ? (
         <p>{note}</p>
       ) : null}

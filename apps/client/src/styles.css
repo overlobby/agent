@@ -448,10 +448,6 @@ main {
 .copy.is-copied button {
   color: var(--ok);
 }
-.copy--none {
-  background: none;
-  color: var(--text-muted);
-}
 .more {
   margin-top: 0.375rem;
 }
@@ -520,7 +516,6 @@ main {
   border: 1px solid var(--line);
 }
 
-/* ── Servers ────────────────────────────────────────────────────────── */
 /* ── Overview ───────────────────────────────────────────────────────── */
 .tiles {
   display: grid;
@@ -769,10 +764,6 @@ main {
 }
 .ui-pingb--unknown .ui-pingb__bars {
   display: none;
-}
-.ui-pingb__word {
-  grid-area: word;
-  font-size: 0.8125rem;
 }
 .ui-pingb__bars rect {
   fill: currentColor;
@@ -1049,11 +1040,6 @@ main {
   font-variant-numeric: tabular-nums;
   text-align: right;
   overflow-wrap: anywhere;
-}
-.row--set .row__value {
-  max-width: 60%;
-  user-select: text;
-  -webkit-user-select: text;
 }
 /* One line each: the name, the value or input, then what is at the end. The
    names share one width, so that every value and input starts at the same place. */
@@ -1954,10 +1940,6 @@ img.place__flag {
   }
   .row--set .row__text {
     flex-basis: 60%;
-  }
-  .row--set .row__value {
-    max-width: 100%;
-    text-align: left;
   }
 }
 @media (prefers-reduced-motion: reduce) {

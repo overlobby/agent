@@ -1,7 +1,7 @@
-import { Icon, PingBadge, pingQuality, sparklineSummary } from '../ui/index.ts'
+import { Icon, PingBadge, pingQuality } from '../ui/index.ts'
 import type { Location, PlayerDetail, Server } from '../api/types.ts'
 import { placeFlag, placeName } from '../places.ts'
-import { duration, ago, ping } from '../words.ts'
+import { duration, ago, ping, trendWords } from '../words.ts'
 import { tenMinutes } from './Measures.tsx'
 import { Group } from './Shell.tsx'
 import { Trend } from './Trend.tsx'
@@ -60,7 +60,7 @@ function Player({ p, label, place }: { p: PlayerDetail; label: string; place: st
         </p>
       </div>
       <div className={`player__trend is-${pingQuality(shown)}`}>
-        {history.filter((v) => v !== null).length > 1 ? <Trend values={tenMinutes(history, TEN_MINUTES)} minSpan={40} label={`Ping of ${label} to ${where}, last 10 minutes: ${sparklineSummary(history)}.`} /> : null}
+        {history.filter((v) => v !== null).length > 1 ? <Trend values={tenMinutes(history, TEN_MINUTES)} minSpan={40} label={`Ping of ${label} to ${where}, last 10 minutes: ${trendWords(history, ping)}.`} /> : null}
         {first || (age && shown !== null) ? <p>{first ? (age ? `${first}, measured ${age}` : first) : `Measured ${age}`}</p> : null}
       </div>
       <div className="player__ping">

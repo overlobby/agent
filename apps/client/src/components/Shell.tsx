@@ -16,8 +16,8 @@ const HOSTING: Item[] = [
 ]
 const PLAYING: Item[] = [{ to: '/boost', label: 'Boost', icon: 'zap' }]
 
-/** The window: a sidebar that blends into the title bar, and one pane that scrolls on its own. */
-export function Shell({ status, children }: { status: Status; children: ReactNode }) {
+/** The window: a sidebar that blends into the title bar, and one pane that scrolls on its own. `under`: a message covers it all, so nothing here can be reached. */
+export function Shell({ status, under, children }: { status: Status; under: boolean; children: ReactNode }) {
   const { pathname, state } = useLocation()
   const first = useRef(true)
   // After a screen change, focus goes to its heading (not on first load).
@@ -42,7 +42,7 @@ export function Shell({ status, children }: { status: Status; children: ReactNod
     </Link>
   )
   return (
-    <div className="shell">
+    <div className="shell" inert={under}>
       <header className="sidebar">
         <nav aria-label="Main">
           {link(OVERVIEW)}

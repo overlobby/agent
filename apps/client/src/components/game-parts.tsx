@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react'
 import { Link } from 'react-router'
-import { LocalApiError } from '../api/client.ts'
+import { codeOf } from '../api/client.ts'
 import { useSetPort, useSetProxy } from '../api/queries.ts'
 import type { Extra, Port, ProxyVersion, Server, Status } from '../api/types.ts'
 import { portOf } from '../fix.ts'
@@ -9,8 +9,8 @@ import { Button, Copy, Item, Notice } from './bits.tsx'
 
 // Shared by the list of games and a game's own page.
 
-/** What is wrong with this computer's connection, for screens about games. */
-export function NotOnline({ status }: { status: Status }) {
+/** What is wrong with this computer's connection. `link`: to the page that says more. */
+export function NotOnline({ status, link = true }: { status: Status; link?: boolean }) {
   if (status.state === 'online') return null
   const h = headline(status)
   return (
@@ -19,7 +19,7 @@ export function NotOnline({ status }: { status: Status }) {
       icon={h.status === 'checking' ? undefined : 'alert'}
       title={h.title}
       action={
-        h.status === 'offline' ? (
+        link && h.status === 'offline' ? (
           <Link className="btn btn--plain" to="/connection">
             See why
           </Link>
@@ -93,7 +93,7 @@ function PortForm({ server, extra, configFile, close }: { server: Server; extra?
   const highest = 65536 - count
   const typed = /^\d{1,5}$/.test(text.trim()) ? Number(text) : 0
   const port = typed <= highest ? typed : 0
-  const failed = !invalid && save.isError ? (save.error instanceof LocalApiError ? save.error.code : 'unexpected') : null
+  const failed = !invalid && save.isError ? codeOf(save.error) : null
   const submit = (e: SubmitEvent) => {
     e.preventDefault()
     setInvalid(!port)
@@ -182,7 +182,7 @@ const VERSIONS: Record<ProxyVersion, string> = { off: 'Off', v1: 'Version 1', v2
 function ProxyChoice({ server, port, alone, configFile }: { server: Server; port: Port; alone: boolean; configFile: string }) {
   const save = useSetProxy()
   const id = `proxy-${port.protocol}`
-  const code = save.isError ? (save.error instanceof LocalApiError ? save.error.code : 'unexpected') : null
+  const code = save.isError ? codeOf(save.error) : null
   // Version 1 has no form for UDP.
   const versions: ProxyVersion[] = port.protocol === 'udp' ? ['off', 'v2'] : ['off', 'v1', 'v2']
   return (
