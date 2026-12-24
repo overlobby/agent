@@ -49,7 +49,7 @@ pub struct Status {
     pub warnings: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FailoverView {
     pub from_pop: Option<u16>,
     pub to_pop: Option<u16>,

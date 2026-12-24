@@ -467,7 +467,7 @@ impl Table {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TunnelView {
     pub tunnel_id: u64,
     pub proto: String,

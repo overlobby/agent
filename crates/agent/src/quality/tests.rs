@@ -45,7 +45,7 @@ fn report(id: u32, part: u8, parts: u8, samples: Vec<PlayerSample>) -> Report {
 struct World {
     flows: FlowTable,
     links: Vec<LinkInfo>,
-    tunnels: Vec<TunnelInfo>,
+    tunnels: Vec<TunnelView>,
     names: HashMap<u16, String>,
 }
 
@@ -66,10 +66,11 @@ impl World {
                 rttvar_us: Some(1_200),
                 loss_permille: 0,
             }],
-            tunnels: vec![TunnelInfo {
+            tunnels: vec![TunnelView {
                 tunnel_id: 7,
                 label: "cozy-otter".into(),
                 profile: "minecraft-java".into(),
+                ..TunnelView::default()
             }],
             names: HashMap::from([(1, "Frankfurt".to_string()), (3, "Amsterdam".to_string())]),
         }
@@ -396,7 +397,7 @@ fn documents_match_the_schema() {
         ..LinkInfo::default()
     });
     let mut q = Quality::new();
-    let check_doc = |q: &Quality, w: &World, last_failover: Option<FailoverDoc>| {
+    let check_doc = |q: &Quality, w: &World, last_failover: Option<FailoverView>| {
         let d = q.document(&Inputs {
             now: 30_000,
             unix_ms: 1_765_622_465_120,
@@ -426,7 +427,7 @@ fn documents_match_the_schema() {
     check_doc(
         &q,
         &w,
-        Some(FailoverDoc {
+        Some(FailoverView {
             from_pop: Some(2),
             to_pop: Some(1),
             gap_ms: 1180,

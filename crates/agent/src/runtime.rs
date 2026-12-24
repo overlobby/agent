@@ -33,7 +33,7 @@ use crate::local::server::{ChooseError, ChosenFuture, DoneFuture, HistoryFuture,
 use crate::local::views::{ChoiceV1, Snapshot};
 use crate::paths::Paths;
 use crate::linkstats::{LinkStats, Sample, Totals};
-use crate::quality::{FailoverDoc, Inputs, LinkInfo, LocalProbe, PlayersDoc, Quality, TunnelInfo};
+use crate::quality::{Inputs, LinkInfo, LocalProbe, PlayersDoc, Quality};
 use crate::platform::udp;
 use crate::saver::Saver;
 use crate::status::{FailoverView, LinkView, OtherPop, PopListView, Status};
@@ -1427,18 +1427,12 @@ impl Agent {
                 )
             })
             .collect();
-        let pop_names = self
-            .mgr
-            .candidates
-            .iter()
-            .filter_map(|c| c.target.id.map(|id| (id, c.target.name.clone())))
-            .collect();
         Snapshot {
             status: self.status(now),
             claimed: self.paired.load(Ordering::Relaxed),
             tunnel_players,
             health,
-            pop_names,
+            pop_names: self.pop_names(),
             pop_sites: self
                 .mgr
                 .candidates
@@ -1499,6 +1493,14 @@ impl Agent {
         }
     }
 
+    fn pop_names(&self) -> HashMap<u16, String> {
+        self.mgr.candidates.iter().filter_map(|c| Some((c.target.id?, c.target.name.clone()))).collect()
+    }
+
+    fn last_failover(&self, now: Ms) -> Option<FailoverView> {
+        self.last_failover.as_ref().map(|(f, at)| FailoverView { ago_s: now.saturating_sub(*at) / 1000, ..f.clone() })
+    }
+
     /// The `players` document (players.v1.json).
     fn players(&self, now: Ms) -> PlayersDoc {
         let links: Vec<LinkInfo> = self
@@ -1515,33 +1517,14 @@ impl Agent {
                 loss_permille: s.link.loss_permille(),
             })
             .collect();
-        let tunnels: Vec<TunnelInfo> = self.relay.core.table.describe()
-        .into_iter()
-        .map(|t| TunnelInfo {
-            tunnel_id: t.tunnel_id,
-            label: t.label,
-            profile: t.profile,
-        })
-        .collect();
-        let names = self
-            .mgr
-            .candidates
-            .iter()
-            .filter_map(|c| c.target.id.map(|id| (id, c.target.name.clone())))
-            .collect();
         self.quality.document(&Inputs {
             now,
             unix_ms: crate::time::unix_ms(SystemTime::now()),
             links: &links,
-            tunnels: &tunnels,
+            tunnels: &self.relay.core.table.describe(),
             flows: self.relay.core.flows(),
-            names: &names,
-            last_failover: self.last_failover.as_ref().map(|(f, at)| FailoverDoc {
-                from_pop: f.from_pop,
-                to_pop: f.to_pop,
-                gap_ms: f.gap_ms,
-                ago_s: now.saturating_sub(*at) / 1000,
-            }),
+            names: &self.pop_names(),
+            last_failover: self.last_failover(now),
         })
     }
 
@@ -1752,10 +1735,7 @@ impl Agent {
             uptime_s: now / 1000,
             link_epoch: self.mgr.epoch(),
             failovers: self.mgr.failovers(),
-            last_failover: self.last_failover.as_ref().map(|(f, at)| FailoverView {
-                ago_s: now.saturating_sub(*at) / 1000,
-                ..f.clone()
-            }),
+            last_failover: self.last_failover(now),
             links,
             others,
             no_pops: self.mgr.candidates.is_empty(),

@@ -748,7 +748,7 @@ mod tests {
     /// who joins through Amsterdam and reaches this PC through fra.
     fn reporting() -> Snapshot {
         use crate::datapath::flows::{FlowKey, FlowTable, Limits};
-        use crate::quality::{Inputs, LinkInfo, LocalProbe, Quality, Report, TunnelInfo};
+        use crate::quality::{Inputs, LinkInfo, LocalProbe, Quality, Report};
         use overlobby_proto::control::{PlayerSample, SampleMethod, SAMPLE_MESH_KNOWN};
         let mut s = snap();
         s.status.links[0].jitter_ms = Some(1.25);
@@ -791,11 +791,7 @@ mod tests {
             rttvar_us: Some(1_250),
             loss_permille: 5,
         }];
-        let tunnels = [TunnelInfo {
-            tunnel_id: 7,
-            label: "cozy-otter".into(),
-            profile: "minecraft-java".into(),
-        }];
+        let tunnels = [tv(7, "tcp", "198.51.100.1:40001", "cozy-otter", "minecraft-java", true, None)];
         s.players = q.document(&Inputs {
             now: 1_000,
             unix_ms: 0,

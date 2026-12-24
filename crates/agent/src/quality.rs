@@ -30,7 +30,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::datapath::flows::{FlowKey, FlowTable};
 use crate::datapath::packet::{PROTO_TCP, PROTO_UDP};
+use crate::status::FailoverView;
 use crate::time::Ms;
+use crate::tunnels::TunnelView;
 
 /// A sample not refreshed for this long is dropped (3 report intervals).
 pub const SAMPLE_EXPIRY_MS: Ms = 6_000;
@@ -215,24 +217,16 @@ impl LinkInfo {
     }
 }
 
-/// A tunnel as the document names it.
-#[derive(Clone, Debug, Default)]
-pub struct TunnelInfo {
-    pub tunnel_id: u64,
-    pub label: String,
-    pub profile: String,
-}
-
 /// Everything the document needs besides the samples.
 pub struct Inputs<'a> {
     pub now: Ms,
     pub unix_ms: u64,
     pub links: &'a [LinkInfo],
-    pub tunnels: &'a [TunnelInfo],
+    pub tunnels: &'a [TunnelView],
     pub flows: &'a FlowTable,
     /// PoP id to name, for every PoP the agent knows.
     pub names: &'a HashMap<u16, String>,
-    pub last_failover: Option<FailoverDoc>,
+    pub last_failover: Option<FailoverView>,
 }
 
 pub struct Quality {
@@ -449,7 +443,7 @@ impl Quality {
                 },
             });
         }
-        let mut tunnels: BTreeMap<u64, &TunnelInfo> = BTreeMap::new();
+        let mut tunnels: BTreeMap<u64, &TunnelView> = BTreeMap::new();
         for t in i.tunnels {
             tunnels.entry(t.tunnel_id).or_insert(t);
         }
@@ -616,7 +610,7 @@ pub struct PlayersDoc {
     pub reporting: bool,
     pub links: Vec<LinkDoc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_failover: Option<FailoverDoc>,
+    pub last_failover: Option<FailoverView>,
     pub tunnels: Vec<TunnelDoc>,
     pub players: Vec<PlayerDoc>,
     /// Some players are not listed (a PoP or this document hit its cap).
@@ -636,14 +630,6 @@ pub struct LinkDoc {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jitter_ms: Option<f64>,
     pub loss_pct: f64,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct FailoverDoc {
-    pub from_pop: Option<u16>,
-    pub to_pop: Option<u16>,
-    pub gap_ms: u64,
-    pub ago_s: u64,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
