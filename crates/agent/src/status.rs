@@ -20,7 +20,7 @@ pub struct Status {
     pub agent_version: String,
     pub pid: u32,
     /// selecting, connecting, serving, isolated, unclaimed, suspended,
-    /// update_required, stopping.
+    /// update_required.
     pub state: String,
     pub account: Option<String>,
     pub uptime_s: u64,

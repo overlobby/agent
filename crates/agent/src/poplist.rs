@@ -204,8 +204,8 @@ pub fn decode_signed(bytes: &[u8]) -> Result<SignedPopList, PopListError> {
     SignedPopList::from_base64(text.trim())
 }
 
-/// Parses a PoP list file's bytes. `min_serial` is the cached serial; a
-/// signed list must be strictly newer, except when it is the very same list.
+/// Parses a PoP list file's bytes. Whether it is newer than the one in use is
+/// the caller's to check.
 pub fn parse(bytes: &[u8], source: &str, trusted: &[PopListVerifyingKey], insecure: bool) -> anyhow::Result<Loaded> {
     let first = bytes.iter().find(|b| !b.is_ascii_whitespace());
     if first == Some(&b'{') {

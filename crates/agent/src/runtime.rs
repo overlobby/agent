@@ -183,7 +183,6 @@ pub struct Setup {
     pub stop: Option<oneshot::Receiver<()>>,
 }
 
-/// The relay to the local game servers, and what it needs from the loop.
 /// The keys of every PoP: a browser's connection can come from any, also one
 /// that takes no new links.
 fn pop_keys(candidates: &[crate::linkmgr::Candidate], list: Option<&poplist::Loaded>) -> HashSet<PublicKey> {
@@ -191,6 +190,7 @@ fn pop_keys(candidates: &[crate::linkmgr::Candidate], list: Option<&poplist::Loa
     candidates.iter().map(|c| c.target.key).chain(listed).collect()
 }
 
+/// The relay to the local game servers, and what it needs from the loop.
 struct RelayState {
     core: Box<Relay>,
     events: mpsc::Receiver<relay::Event>,
@@ -324,7 +324,6 @@ fn health_target(table: &Table, id: u64) -> Result<(SocketAddrV4, ProxyProtocol)
     Ok((target, route.proxy))
 }
 
-/// Union of the PoPs' tunnel lists, in a stable order.
 /// This computer's address on its network: the source of its default route.
 /// Nothing is sent.
 pub(crate) fn lan_address() -> Option<std::net::Ipv4Addr> {
@@ -337,6 +336,7 @@ pub(crate) fn lan_address() -> Option<std::net::Ipv4Addr> {
     }
 }
 
+/// Union of the PoPs' tunnel lists, in a stable order.
 pub fn merge_lists<'a>(lists: impl Iterator<Item = &'a TunnelList>) -> TunnelList {
     let mut out = TunnelList::default();
     // A set: the lists are as long as a PoP makes them.
