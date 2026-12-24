@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use serde::Serialize;
 
 /// Most events kept; older ones are dropped.
-pub const CAPACITY: usize = 200;
+const CAPACITY: usize = 200;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -88,22 +88,11 @@ impl EventLog {
         });
     }
 
-    /// Events with `seq > after`, oldest first, at most `limit`, and the seq
-    /// to pass as `after` next time: the newest event's when all were
-    /// returned, else the last returned one's, so a caller that pages with a
-    /// small `limit` skips nothing.
-    pub fn since(&self, after: u64, limit: usize) -> (Vec<Event>, u64) {
+    /// Events with `seq > after`, oldest first, and the newest event's seq,
+    /// to pass as `after` next time.
+    pub fn since(&self, after: u64) -> (Vec<Event>, u64) {
         let g = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        let mut newer = g.items.iter().filter(|e| e.seq > after);
-        let items: Vec<Event> = newer.by_ref().take(limit).cloned().collect();
-        let truncated = newer.next().is_some();
-        let last = match (truncated, items.last()) {
-            (false, _) => g.next,
-            (true, Some(e)) => e.seq,
-            // `limit` 0 with newer events: nothing was handed out yet.
-            (true, None) => after,
-        };
-        (items, last)
+        (g.items.iter().filter(|e| e.seq > after).cloned().collect(), g.next)
     }
 }
 
@@ -117,37 +106,13 @@ mod tests {
         for i in 0..(CAPACITY + 10) {
             log.push(kind::ONLINE, Level::Good, format!("e{i}"), serde_json::Value::Null);
         }
-        let (all, last) = log.since(0, 1000);
+        let (all, last) = log.since(0);
         assert_eq!(all.len(), CAPACITY);
         assert_eq!(last, (CAPACITY + 10) as u64);
         assert_eq!(all[0].seq, 11);
         assert!(all.windows(2).all(|w| w[0].seq < w[1].seq));
-        let (tail, _) = log.since(last - 2, 1000);
+        let (tail, _) = log.since(last - 2);
         assert_eq!(tail.len(), 2);
-        assert_eq!(log.since(0, 5).0.len(), 5);
-    }
-
-    #[test]
-    fn paging_with_a_limit_skips_nothing() {
-        let log = EventLog::new();
-        for i in 0..7 {
-            log.push(kind::ONLINE, Level::Good, format!("e{i}"), serde_json::Value::Null);
-        }
-        let (mut seen, mut after) = (Vec::new(), 0);
-        loop {
-            let (page, last) = log.since(after, 3);
-            if page.is_empty() {
-                assert_eq!(last, 7);
-                break;
-            }
-            assert_eq!(last, page.last().unwrap().seq);
-            seen.extend(page.iter().map(|e| e.seq));
-            after = last;
-        }
-        assert_eq!(seen, (1..=7).collect::<Vec<u64>>());
-        // A limit of 0 hands nothing out and so moves nothing on.
-        assert_eq!(log.since(2, 0), (Vec::new(), 2));
-        // Nothing newer: the newest seq.
-        assert_eq!(log.since(7, 3).1, 7);
+        assert_eq!(log.since(last), (Vec::new(), last));
     }
 }

@@ -406,8 +406,7 @@ struct DoctorV1 {
 #[derive(Serialize)]
 struct EventsV1 {
     events: Vec<crate::local::events::Event>,
-    /// Pass as `after` next time to get only newer events: the last one
-    /// returned when `limit` cut the list, else the newest.
+    /// The newest one. Pass as `after` next time to get only newer events.
     last_seq: u64,
 }
 
@@ -655,7 +654,7 @@ async fn bug_report(ctx: &Ctx, body: Incoming) -> Result<Resp, Resp> {
     let checks = tokio::task::spawn_blocking(move || doctor()).await.unwrap_or_default();
     let claim = ctx.claim.view();
     let (stat, key, api_url) = (ctx.stat.clone(), ctx.claim.identity.public(), ctx.claim.api_url());
-    let (events, _) = ctx.events.since(0, crate::local::events::CAPACITY);
+    let (events, _) = ctx.events.since(0);
     let sent = tokio::task::spawn_blocking(move || {
         let report = bugreport::Report {
             message: &message,
@@ -723,9 +722,7 @@ async fn api(ctx: &Ctx, method: &Method, uri: &hyper::Uri, body: Incoming) -> Re
             }
         }
         (Method::GET | Method::HEAD, "/local/v1/events") => {
-            let after = query_u64(uri, "after").unwrap_or(0);
-            let limit = query_u64(uri, "limit").unwrap_or(200).min(200) as usize;
-            let (events, last_seq) = ctx.events.since(after, limit);
+            let (events, last_seq) = ctx.events.since(query_u64(uri, "after").unwrap_or(0));
             json(StatusCode::OK, &EventsV1 { events, last_seq })
         }
         (Method::GET | Method::HEAD, "/local/v1/website") => website(ctx).await?,
@@ -1343,7 +1340,7 @@ pub(crate) mod tests {
         assert_eq!((st, got.as_str()), (200, r#"{"id":"7","local_target":"127.0.0.1:25566"}"#));
         assert_eq!(*set.lock().unwrap(), vec![(7, "127.0.0.1:25566".to_string())]);
         assert!(std::fs::read_to_string(&file).unwrap().contains("127.0.0.1:25566"));
-        assert_eq!(events.since(0, 10).0.last().unwrap().kind, "port_changed");
+        assert_eq!(events.since(0).0.last().unwrap().kind, "port_changed");
 
         // An extra port of it has a local port of its own.
         let (st, _, got) = send(good.clone(), r#"{"id":"7","extra":"generic-tcp","port":65535}"#.into()).await;
@@ -1372,7 +1369,7 @@ pub(crate) mod tests {
         assert_eq!((st, got.as_str()), (200, r#"{"id":"7","proxy_protocol":{"udp":"v2"}}"#));
         assert_eq!(set.lock().unwrap().pop(), Some((7, "proxy_protocol_udp=v2".to_string())));
         assert!(std::fs::read_to_string(&file).unwrap().contains("proxy_protocol_udp = \"v2\""));
-        assert_eq!(events.since(0, 10).0.last().unwrap().kind, "proxy_changed");
+        assert_eq!(events.since(0).0.last().unwrap().kind, "proxy_changed");
 
         let a = auth();
         assert!(run(move || get(port, "/local/v1/servers/players?id=7&limit=3", &a)).await.2.starts_with(r#"{"days":7,"total":3,"#));

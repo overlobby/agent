@@ -390,7 +390,7 @@ mod tests {
         assert!(!json.contains("poll-secret"), "{json}");
         assert_eq!(ClaimRecord::load(&p).unwrap().agent_id, "agt_1");
         assert_eq!(got.lock().unwrap().as_ref().unwrap().account_label, "alex@example.com");
-        let kinds: Vec<_> = events.since(0, 10).0.iter().map(|e| e.kind).collect();
+        let kinds: Vec<_> = events.since(0).0.iter().map(|e| e.kind).collect();
         assert_eq!(kinds, vec![kind::SETUP_STARTED, kind::SETUP_DONE]);
         wait_paired(&paired);
         assert!(matches!(f.start(None), Err(StartError::AlreadySetUp)));
@@ -505,12 +505,12 @@ mod tests {
         assert_eq!(v.code.as_deref(), Some("CODE-0002"));
         reply(asked, r#"{"status":"approved","agent_id":"agt_1","account_label":"alex@example.com"}"#);
         for _ in 0..50 {
-            if events.since(0, 10).0.iter().any(|e| e.kind == kind::SETUP_FAILED) {
+            if events.since(0).0.iter().any(|e| e.kind == kind::SETUP_FAILED) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(events.since(0, 10).0.iter().any(|e| e.kind == kind::SETUP_FAILED), "the late approval was handled");
+        assert!(events.since(0).0.iter().any(|e| e.kind == kind::SETUP_FAILED), "the late approval was handled");
         let v = f.view();
         assert_eq!((v.state, v.code.as_deref(), v.error.is_none()), ("waiting", Some("CODE-0002"), true));
         f.cancel();
