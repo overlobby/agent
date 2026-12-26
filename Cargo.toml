@@ -7,7 +7,7 @@ default-members = ["crates/proto", "crates/profiles", "crates/agent"]
 exclude = ["crates/smoltcp"]
 
 [workspace.package]
-version = "0.1.13"
+version = "0.1.14"
 edition = "2021"
 publish = false
 
