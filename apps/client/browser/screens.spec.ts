@@ -104,7 +104,8 @@ test.describe('states', () => {
     test(`servers: ${s}`, async ({ page, request }) => {
       await scenario(request, s)
       await open(page, '/games')
-      await expect(page.getByRole('heading', { level: 2 }).first()).toBeVisible()
+      // With no games yet, one that is running is offered instead of a list.
+      await expect(s === 'no_servers' ? page.getByText('looks like it’s running') : page.getByRole('heading', { level: 2 }).first()).toBeVisible()
       await check(page, `servers-${s}`)
     })
   }
