@@ -6,7 +6,7 @@ import { Copy, DidNotLoad } from '../components/bits.tsx'
 import { AddOnWebsite, NoGames } from '../components/NoGames.tsx'
 import { NotOnline } from '../components/game-parts.tsx'
 import { Screen } from '../components/Shell.tsx'
-import { Suggestion } from '../components/Suggestion.tsx'
+import { Suggestion, useSuggestion } from '../components/Suggestion.tsx'
 import { safeLink } from '../links.ts'
 import { answer } from '../fix.ts'
 import { gameName, serverName, serverState } from '../words.ts'
@@ -17,17 +17,20 @@ export function Servers({ status }: { status: Status }) {
   const add = safeLink(games?.add_url ?? null)
   const list = servers.data ?? []
   const online = status.state === 'online'
+  const found = useSuggestion(servers.data, games, add)
+  const suggested = online ? found : null
   return (
     <Screen
       title="Games"
       aside={list.length > 0 && add ? <AddOnWebsite href={add} /> : null}
     >
       <NotOnline status={status} />
-      {online && servers.data ? <Suggestion servers={servers.data} games={games} add={add} /> : null}
+      {suggested ? <Suggestion of={suggested} first={list.length === 0} /> : null}
       {servers.isError ? (
         <DidNotLoad />
       ) : servers.isPending ? null : list.length === 0 ? (
-        <NoGames games={games} add={add} />
+        // A computer just paired hears of its games once it is online.
+        !online || !games || suggested ? null : <NoGames games={games} add={add} />
       ) : (
         <ul className="servers">
           {list.map((s) => (

@@ -14,9 +14,9 @@ export function NoGames({ games, add }: { games: Games | undefined; add: string 
 }
 
 /** Adding a game needs the account, so it is on the website. */
-export function AddOnWebsite({ href, game }: { href: string; game?: string }) {
+export function AddOnWebsite({ href, game, primary = false }: { href: string; game?: string; primary?: boolean }) {
   return (
-    <a className="btn btn--plain" href={href} target="_blank" rel="noopener noreferrer" aria-label={game ? `Add on website: ${game}` : undefined}>
+    <a className={`btn btn--${primary ? 'primary' : 'plain'}`} href={href} target="_blank" rel="noopener noreferrer" aria-label={game ? `Add on website: ${game}` : undefined}>
       Add on website
       <Icon name="external" size={14} />
     </a>

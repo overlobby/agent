@@ -47,16 +47,15 @@ describe('overview', () => {
     expect(screen.queryByRole('region', { name: 'Connection' })).toBeNull()
   })
 
-  it('helps to add the first game', async () => {
-    await show('/', 'no_servers')
-    expect(await screen.findByText('No games yet')).toBeInTheDocument()
-  })
-
   it('offers a game that runs here only while there are no games, and adds nothing by itself', async () => {
-    const { unmount } = await show('/', 'no_servers')
+    const { unmount, user } = await show('/', 'no_servers')
     expect(await screen.findByText('Minecraft: Java Edition looks like it’s running')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Add on website: Minecraft: Java Edition' })).toHaveAttribute('href', 'https://dashboard.example.gg/tunnels/new?game=minecraft-java')
+    expect(screen.queryByText('No games yet'), 'one offer, not two').toBeNull()
     expect(calls.every((c) => c.method === 'GET')).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Hide Minecraft: Java Edition' }))
+    await user.click(screen.getByRole('button', { name: 'Hide Terraria' }))
+    expect(screen.getByText('No games yet')).toBeInTheDocument()
     unmount()
     await show('/')
     await group('Connection')
@@ -95,8 +94,12 @@ describe('servers', () => {
   })
 
   it('has an empty state', async () => {
-    await show('/games', 'no_servers')
-    expect(await screen.findByText('No games yet')).toBeInTheDocument()
+    const { user } = await show('/games', 'no_servers')
+    await user.click(await screen.findByRole('button', { name: 'Hide Minecraft: Java Edition' }))
+    expect(screen.queryByText('No games yet'), 'one offer, not two').toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Hide Terraria' }))
+    expect(screen.getByText('No games yet')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Add on website' })).toHaveAttribute('href', 'https://dashboard.example.gg/tunnels/new')
   })
 
   it.each([
@@ -131,10 +134,7 @@ describe('servers', () => {
   })
 
   it('links to the website to add a game', async () => {
-    const { unmount } = await show('/games')
-    expect(await screen.findByRole('link', { name: 'Add on website' })).toHaveAttribute('href', 'https://dashboard.example.gg/tunnels/new')
-    unmount()
-    await show('/games', 'no_servers')
+    await show('/games')
     expect(await screen.findByRole('link', { name: 'Add on website' })).toHaveAttribute('href', 'https://dashboard.example.gg/tunnels/new')
   })
 

@@ -7,7 +7,7 @@ import { NotOnline } from '../components/game-parts.tsx'
 import { NoGames } from '../components/NoGames.tsx'
 import { Place } from '../components/Place.tsx'
 import { Group, Screen } from '../components/Shell.tsx'
-import { Suggestion } from '../components/Suggestion.tsx'
+import { Suggestion, useSuggestion } from '../components/Suggestion.tsx'
 import { safeLink } from '../links.ts'
 import { boostShort, needFix } from '../words.ts'
 
@@ -18,16 +18,19 @@ export function Overview({ status }: { status: Status }) {
   const add = safeLink(games?.add_url ?? null)
   const used = useConnections().data?.locations.find((l) => l.in_use)
   const online = status.state === 'online'
+  const found = useSuggestion(servers.data, games, add)
+  // Only with no games yet: after that it is on Games.
+  const suggested = online && servers.data?.length === 0 ? found : null
   // While this computer is offline the notice says so once, for every game.
   const broken = online ? (servers.data ?? []).filter((s) => s.problem).length : 0
   return (
     <Screen title="Overview">
       <NotOnline status={status} />
-      {online && servers.data?.length === 0 ? <Suggestion servers={servers.data} games={games} add={add} /> : null}
+      {suggested ? <Suggestion of={suggested} first /> : null}
       {servers.isError ? <DidNotLoad /> : null}
       <ul className="tiles">
         <Tile to="/games" name="Playing now" value={online ? status.players_online : 'Unknown'} />
-        <Tile to="/games" name="Games" value={servers.data?.length ?? 'Unknown'}>
+        <Tile to="/games" name="Games" value={servers.data && (online || servers.data.length > 0) ? servers.data.length : 'Unknown'}>
           {broken > 0 ? <span className="is-warn">{needFix(broken)}</span> : null}
         </Tile>
         {status.boost ? <Tile to="/boost" name="Boost" value={boostShort(status.boost)} /> : null}
@@ -39,7 +42,8 @@ export function Overview({ status }: { status: Status }) {
           </ul>
         </Group>
       ) : null}
-      {servers.data?.length === 0 ? <NoGames games={games} add={add} /> : null}
+      {/* A computer just paired hears of its games once it is online. */}
+      {online && games && servers.data?.length === 0 && !suggested ? <NoGames games={games} add={add} /> : null}
     </Screen>
   )
 }
