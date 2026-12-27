@@ -159,9 +159,18 @@ test.describe('states', () => {
     await open(page)
     await expect(page.getByRole('heading', { level: 1, name: 'Set up this computer' })).toBeVisible()
     await check(page, 'setup-1-start')
-    await page.getByRole('button', { name: 'Get a pairing code' }).click()
+    const opened: string[] = []
+    page.on('popup', (p) => opened.push(p.url()))
+    const popup = page.waitForEvent('popup')
+    await page.getByRole('button', { name: 'Pair this computer' }).click()
     await expect(page.getByText('WDJB-MJHT')).toBeVisible()
+    await (await popup).waitForURL('https://dashboard.example.gg/claim?code=WDJB-MJHT')
+    await expect(page.getByRole('link', { name: 'Open the page again' })).toBeVisible()
     await check(page, 'setup-2-code')
+    // The same claim opens nothing more, also after a reload.
+    await page.reload()
+    await expect(page.getByRole('link', { name: 'Open the page' })).toBeVisible()
+    expect(opened).toHaveLength(1)
     await request.post('/__mock/claim', { data: { state: 'approved' } })
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
   })
@@ -169,7 +178,7 @@ test.describe('states', () => {
   test('setup: failed', async ({ page, request }) => {
     await scenario(request, 'not_set_up')
     await open(page)
-    await page.getByRole('button', { name: 'Get a pairing code' }).click()
+    await page.getByRole('button', { name: 'Pair this computer' }).click()
     await expect(page.getByText('WDJB-MJHT')).toBeVisible()
     await request.post('/__mock/claim', { data: { state: 'failed', code: 'rejected' } })
     await expect(page.getByRole('alert')).toContainText('Someone chose “Not mine: block it”')

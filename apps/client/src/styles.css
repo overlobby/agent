@@ -1717,16 +1717,6 @@ img.place__flag {
   background: var(--row);
   text-align: left;
 }
-.centre__foot {
-  display: grid;
-  justify-items: center;
-  gap: 0.5rem;
-  margin-top: 1.5rem;
-  font-size: 0.8125rem;
-}
-.centre__foot p {
-  color: var(--text-muted);
-}
 .ui-brandmark {
   margin-bottom: 0.5rem;
 }

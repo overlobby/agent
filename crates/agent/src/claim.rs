@@ -12,7 +12,7 @@ use overlobby_proto::keys::StaticKeypair;
 use serde::Deserialize;
 
 use crate::api::{error_code, Http, HttpError};
-use crate::identity::{fingerprint, ClaimRecord};
+use crate::identity::ClaimRecord;
 
 /// Longest a claim is polled, whatever `expires_in` says.
 pub const MAX_WAIT: Duration = Duration::from_secs(3600);
@@ -203,12 +203,10 @@ pub fn start(http: &dyn Http, req: &Request<'_>) -> anyhow::Result<Started> {
 /// save.
 pub fn run(http: &dyn Http, clock: &mut dyn Clock, req: &Request<'_>, out: &mut dyn Write) -> anyhow::Result<ClaimRecord> {
     let c = start(http, req)?;
-    let fp = fingerprint(&req.identity.public());
     writeln!(out, "To connect this agent to your account:")?;
     writeln!(out, "  1. Open {}", c.verification_uri)?;
     writeln!(out, "  2. Enter the code {}", c.user_code)?;
     writeln!(out, "  (or open {} directly)", c.verification_uri_complete)?;
-    writeln!(out, "  Check that the dashboard shows this key fingerprint: {fp}")?;
     writeln!(out, "Waiting for approval (the code expires in {} minutes)...", c.wait.as_secs().div_ceil(60))?;
     out.flush()?;
     wait(http, clock, &c, out, &AtomicBool::new(false))

@@ -1,15 +1,15 @@
-import { useState } from 'react'
 import { Link } from 'react-router'
 import { GameBadge, Icon } from '../ui/index.ts'
 import { useGames, useServers } from '../api/queries.ts'
-import type { Games, KnownGame, Server, Status } from '../api/types.ts'
-import { Button, Copy, DidNotLoad, Notice } from '../components/bits.tsx'
+import type { KnownGame, Server, Status } from '../api/types.ts'
+import { Copy, DidNotLoad } from '../components/bits.tsx'
 import { AddOnWebsite, NoGames } from '../components/NoGames.tsx'
 import { NotOnline } from '../components/game-parts.tsx'
 import { Screen } from '../components/Shell.tsx'
+import { Suggestion } from '../components/Suggestion.tsx'
 import { safeLink } from '../links.ts'
 import { answer } from '../fix.ts'
-import { gameName, notAdded, serverName, serverState } from '../words.ts'
+import { gameName, serverName, serverState } from '../words.ts'
 
 export function Servers({ status }: { status: Status }) {
   const servers = useServers()
@@ -36,50 +36,6 @@ export function Servers({ status }: { status: Status }) {
         </ul>
       )}
     </Screen>
-  )
-}
-
-const HIDDEN = 'overlobby.hidden-suggestions'
-
-function readHidden(): string[] {
-  try {
-    const v: unknown = JSON.parse(localStorage.getItem(HIDDEN) ?? '[]')
-    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []
-  } catch {
-    return []
-  }
-}
-
-/** A game that looks like it runs here but isn't added: one at a time, until the host hides it. */
-function Suggestion({ servers, games, add }: { servers: Server[]; games: Games | undefined; add: string | null }) {
-  const [hidden, setHidden] = useState(readHidden)
-  const game = notAdded(games?.games ?? [], servers).find((g) => !hidden.includes(g.profile))
-  if (!game || !add) return null
-  const hide = () => {
-    const next = [...hidden, game.profile]
-    setHidden(next)
-    try {
-      localStorage.setItem(HIDDEN, JSON.stringify(next))
-    } catch {
-      // Hidden until the window closes, then.
-    }
-  }
-  return (
-    <Notice
-      tone="plain"
-      icon="gamepad"
-      title={`${game.name} looks like it’s running`}
-      action={
-        <div className="notice__actions">
-          <Button look="quiet" onClick={hide} aria-label={`Hide ${game.name}`}>
-            Hide
-          </Button>
-          <AddOnWebsite href={`${add}?game=${encodeURIComponent(game.profile)}`} game={game.name} />
-        </div>
-      }
-    >
-      Add it so players can join.
-    </Notice>
   )
 }
 

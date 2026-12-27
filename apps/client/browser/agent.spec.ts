@@ -271,9 +271,9 @@ test('the browser enforces what the agent promises', async ({ page, consoleLog }
 
 test('setup runs through the app, then the PC is online', async ({ page, consoleLog }) => {
   await page.goto(openLink())
-  await page.getByRole('button', { name: 'Get a pairing code' }).click()
+  await page.getByRole('button', { name: 'Pair this computer' }).click()
   await expect(page.getByText(CLAIM_CODE)).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Open the approval page' })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: 'Open the page again' })).toHaveAttribute(
     'href',
     `http://127.0.0.1:${apiPort}/claim?code=${CLAIM_CODE}`,
   )

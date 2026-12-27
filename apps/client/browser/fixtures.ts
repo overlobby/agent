@@ -24,6 +24,8 @@ export const test = base.extend<{ consoleLog: string[] }>({
     }
     context.pages().forEach(watch)
     context.on('page', watch)
+    // Pairing opens the website's page by itself; the mock's website isn't there.
+    await context.route('https://dashboard.example.gg/**', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Pair</title>' }))
     await use(lines)
   },
   page: async ({ page, consoleLog }, use) => {

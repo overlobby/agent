@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
-import { MOCK_TICKET } from '../mock/api.ts'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { MOCK_TICKET, MOCK_TOKEN } from '../mock/api.ts'
 import { SCENARIOS, type Scenario } from '../mock/fixtures.ts'
 import type { Status } from './api/types.ts'
 import { ErrorBoundary } from './components/ErrorBoundary.tsx'
@@ -50,6 +50,17 @@ describe('overview', () => {
   it('helps to add the first game', async () => {
     await show('/', 'no_servers')
     expect(await screen.findByText('No games yet')).toBeInTheDocument()
+  })
+
+  it('offers a game that runs here only while there are no games, and adds nothing by itself', async () => {
+    const { unmount } = await show('/', 'no_servers')
+    expect(await screen.findByText('Minecraft: Java Edition looks like it’s running')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Add on website: Minecraft: Java Edition' })).toHaveAttribute('href', 'https://dashboard.example.gg/tunnels/new?game=minecraft-java')
+    expect(calls.every((c) => c.method === 'GET')).toBe(true)
+    unmount()
+    await show('/')
+    await group('Connection')
+    expect(screen.queryByText(/looks like it’s running/)).toBeNull()
   })
 })
 
@@ -350,19 +361,28 @@ describe('one game', () => {
 })
 
 describe('setup', () => {
+  const APPROVAL = 'https://dashboard.example.gg/claim?code=WDJB-MJHT'
+  const open = vi.fn<typeof window.open>()
+  beforeEach(() => {
+    open.mockReset().mockReturnValue({ opener: window } as unknown as Window)
+    vi.stubGlobal('open', open)
+  })
+
   it('fills the window until this computer has an account', async () => {
     const { user } = await show('/settings', 'not_set_up')
     expect(await screen.findByRole('heading', { level: 1, name: 'Set up this computer' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Get a pairing code' }))
+    await user.click(screen.getByRole('button', { name: 'Pair this computer' }))
     expect(await screen.findByText('WDJB-MJHT', {}, { timeout: 3000 })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1, name: 'Approve this code' })).toHaveFocus()
-    const link = screen.getByRole('link', { name: 'Open the approval page' })
-    expect(link).toHaveAttribute('href', 'https://dashboard.example.gg/claim?code=WDJB-MJHT')
+    expect(screen.getByRole('heading', { level: 1, name: 'Press Pair in your browser' })).toHaveFocus()
+    expect(open.mock.calls).toEqual([[APPROVAL, '_blank']])
+    expect(open.mock.results[0]!.value).toEqual({ opener: null })
+    const link = screen.getByRole('link', { name: 'Open the page again' })
+    expect(link).toHaveAttribute('href', APPROVAL)
     expect(link).toHaveAttribute('rel', 'noopener noreferrer')
     expect(link).toHaveAttribute('target', '_blank')
-    expect(screen.getByText('The code works for 10 more minutes.')).toBeInTheDocument()
-    expect(screen.getByText('0219-fba7-0241-53af')).toBeInTheDocument()
+    expect(screen.getByText(/The code works for 10 more minutes\./)).toBeInTheDocument()
+    expect(screen.queryByText('0219-fba7-0241-53af')).toBeNull()
     const post = calls.find((c) => c.method === 'POST' && c.path === '/local/v1/claim')!
     expect(post.headers['content-type']).toBe('application/json')
 
@@ -371,11 +391,51 @@ describe('setup', () => {
     })
     // The mock is paired at once, so the app itself follows without a click.
     expect(await screen.findByRole('navigation', { name: 'Main' }, { timeout: 5000 })).toBeInTheDocument()
+    expect(open).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the way there to the button when the page may not have opened', async () => {
+    open.mockReturnValue(null)
+    const { user } = await show('/', 'not_set_up')
+    await user.click(await screen.findByRole('button', { name: 'Pair this computer' }))
+    const link = await screen.findByRole('link', { name: 'Open the page' }, { timeout: 3000 })
+    expect(open).toHaveBeenCalledTimes(1)
+    link.addEventListener('click', (e) => e.preventDefault())
+    await user.click(link)
+    expect(link).toHaveAccessibleName('Open the page again')
+  })
+
+  it('never opens the page for a claim that was already waiting', async () => {
+    const start = () => agent.handle({ method: 'POST', path: '/local/v1/claim', headers: { authorization: `Bearer ${MOCK_TOKEN}`, origin: 'http://x', 'content-type': 'application/json' }, body: '' })
+    const poll = () => agent.handle({ method: 'GET', path: '/local/v1/claim', headers: { authorization: `Bearer ${MOCK_TOKEN}` }, body: '' })
+    agent.scenario = 'not_set_up'
+    start()
+    const { unmount } = await show('/', 'not_set_up')
+    expect(await screen.findByRole('link', { name: 'Open the page' }, { timeout: 3000 })).toBeInTheDocument()
+    unmount()
+    // Another page starts one after this page last looked.
+    agent.claim = { ...agent.claim, state: 'cancelled', code: null }
+    const { user } = await show('/', 'not_set_up')
+    const button = await screen.findByRole('button', { name: 'Pair this computer' })
+    start()
+    poll()
+    await user.click(button)
+    expect(await screen.findByRole('link', { name: 'Open the page' }, { timeout: 3000 })).toBeInTheDocument()
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it('opens no link that isn’t a web link', async () => {
+    const { user } = await show('/', 'not_set_up')
+    await user.click(await screen.findByRole('button', { name: 'Pair this computer' }))
+    agent.claim = { ...agent.claim, state: 'waiting', code: 'WDJB-MJHT', approval_url: 'javascript:alert(1)' }
+    expect(await screen.findByText('WDJB-MJHT', {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(open).not.toHaveBeenCalled()
+    expect(screen.queryByRole('link', { name: /^Open the page/ })).toBeNull()
   })
 
   it('explains a failed setup and offers to try again', async () => {
     const { user } = await show('/', 'not_set_up')
-    await user.click(await screen.findByRole('button', { name: 'Get a pairing code' }))
+    await user.click(await screen.findByRole('button', { name: 'Pair this computer' }))
     await screen.findByText('WDJB-MJHT', {}, { timeout: 3000 })
     act(() => {
       agent.handle({ method: 'POST', path: '/__mock/claim', headers: {}, body: '{"state":"failed","code":"expired"}' })
@@ -384,13 +444,15 @@ describe('setup', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Setup didn’t finish' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText('WDJB-MJHT', {}, { timeout: 3000 })).toBeInTheDocument()
+    // Each press opens the page of its own code.
+    expect(open).toHaveBeenCalledTimes(2)
   })
 
   it('can be cancelled', async () => {
     const { user } = await show('/', 'not_set_up')
-    await user.click(await screen.findByRole('button', { name: 'Get a pairing code' }))
-    await user.click(await screen.findByRole('button', { name: 'Cancel setup' }))
-    expect(await screen.findByRole('button', { name: 'Get a pairing code' })).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Pair this computer' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }, { timeout: 3000 }))
+    expect(await screen.findByRole('button', { name: 'Pair this computer' })).toBeInTheDocument()
   })
 })
 

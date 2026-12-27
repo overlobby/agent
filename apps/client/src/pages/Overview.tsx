@@ -7,6 +7,7 @@ import { NotOnline } from '../components/game-parts.tsx'
 import { NoGames } from '../components/NoGames.tsx'
 import { Place } from '../components/Place.tsx'
 import { Group, Screen } from '../components/Shell.tsx'
+import { Suggestion } from '../components/Suggestion.tsx'
 import { safeLink } from '../links.ts'
 import { boostShort, needFix } from '../words.ts'
 
@@ -14,6 +15,7 @@ import { boostShort, needFix } from '../words.ts'
 export function Overview({ status }: { status: Status }) {
   const servers = useServers()
   const games = useGames().data
+  const add = safeLink(games?.add_url ?? null)
   const used = useConnections().data?.locations.find((l) => l.in_use)
   const online = status.state === 'online'
   // While this computer is offline the notice says so once, for every game.
@@ -21,6 +23,7 @@ export function Overview({ status }: { status: Status }) {
   return (
     <Screen title="Overview">
       <NotOnline status={status} />
+      {online && servers.data?.length === 0 ? <Suggestion servers={servers.data} games={games} add={add} /> : null}
       {servers.isError ? <DidNotLoad /> : null}
       <ul className="tiles">
         <Tile to="/games" name="Playing now" value={online ? status.players_online : 'Unknown'} />
@@ -36,7 +39,7 @@ export function Overview({ status }: { status: Status }) {
           </ul>
         </Group>
       ) : null}
-      {servers.data?.length === 0 ? <NoGames games={games} add={safeLink(games?.add_url ?? null)} /> : null}
+      {servers.data?.length === 0 ? <NoGames games={games} add={add} /> : null}
     </Screen>
   )
 }

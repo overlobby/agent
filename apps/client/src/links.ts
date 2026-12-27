@@ -16,3 +16,16 @@ export function safeLink(url: string | null): string | null {
   if (u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) return u.href
   return null
 }
+
+/**
+ * Opens a `safeLink` in a new tab without a click on it, and says whether it
+ * is known to have opened. A pop-up blocker answers null; so does the desktop
+ * window, which hands the link to the browser itself.
+ */
+export function openLink(link: string): boolean {
+  // Not `noopener`: with it the answer is always null.
+  const tab = window.open(link, '_blank')
+  if (!tab) return false
+  tab.opener = null
+  return true
+}

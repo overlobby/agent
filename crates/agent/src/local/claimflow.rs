@@ -29,7 +29,7 @@ pub struct ClaimView {
     /// The approval page without the code.
     pub approval_page: Option<String>,
     pub expires_in_s: Option<u64>,
-    /// This PC's key fingerprint, shown by the dashboard when approving.
+    /// This PC's key fingerprint, which the dashboard shows once it is paired.
     pub fingerprint: String,
     /// The account this PC now belongs to, after approval.
     pub account: Option<String>,
