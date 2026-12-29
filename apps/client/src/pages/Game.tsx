@@ -28,7 +28,7 @@ export function Game({ status }: { status: Status }) {
           <div className="empty">
             <Icon name="gamepad" size={36} strokeWidth={1.5} />
             <h2>This game isn’t here any more</h2>
-            <p>It was deleted, or moved to another computer.</p>
+            <p>It was paused, deleted or moved to another computer.</p>
           </div>
         )}
       </Screen>
