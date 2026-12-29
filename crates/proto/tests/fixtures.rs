@@ -464,7 +464,7 @@ fn control_status_report_from_older_agent() {
     assert_eq!(s.tunnels.to_vec()[0].local_rtt_us(), None);
 }
 
-/// Mesh control messages (types 0x20-0x2a) as they go on a mesh
+/// Mesh control messages (types 0x20-0x2b) as they go on a mesh
 /// control session.
 #[test]
 fn mesh_messages() {
@@ -485,6 +485,7 @@ fn mesh_messages() {
             world: 0x0000_0000_0001_e240,
             term: 3,
             world_open: true,
+            comes: true,
         },
         LinkRecord {
             agent: [0xb2; 32],
@@ -499,6 +500,7 @@ fn mesh_messages() {
             world: 0,
             term: 0,
             world_open: false,
+            comes: false,
         },
     ];
     let relay_samples = [overlobby_proto::control::PlayerSample {
@@ -602,6 +604,11 @@ fn mesh_messages() {
             "mesh_players_here",
             "PlayersHere tunnel 42, players 7",
             MeshMessage::PlayersHere(PlayersHere { tunnel: 42, players: 7 }),
+        ),
+        (
+            "mesh_come",
+            "Come agent a1.., tunnel 42",
+            MeshMessage::Come(Come { agent: [0xa1; 32], tunnel: 42 }),
         ),
     ];
     for (name, comment, m) in cases {

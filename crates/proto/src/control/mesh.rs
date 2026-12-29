@@ -23,6 +23,7 @@
 //! | `0x28` | `PlayerRelay` | `agent` [32], `report_id` u32, `part` u8, `parts` u8 (`part < parts <= 8`), `flags` u16 (bit 0 truncated), record list of [`PlayerSample`] (at most 30) |
 //! | `0x29` | `PlayerPass` | `id` [16], `tunnel` u64, `player_addr` u32, `player_port` u16 |
 //! | `0x2A` | `PlayersHere` | `tunnel` u64, `players` u16 |
+//! | `0x2B` | `Come` | `agent` [32], `tunnel` u64 |
 //!
 //! `PlayerRelay` goes from the PoP a player entered at to
 //! the PoP whose link carries that player's traffic to the agent (the *via*
@@ -37,7 +38,12 @@
 //!
 //! `PlayersHere` goes to the PoP that new players of a tunnel are passed to
 //! now, from one that still has some from before, so that they count there.
-//! It is sent every second; one that is a few seconds old says nothing.
+//! It is sent every second; one that is a few seconds old says nothing. That
+//! PoP answers each with the players of all the others and itself.
+//!
+//! `Come` asks the PoP in use to have the host connect to the sender too,
+//! where a player of the tunnel is ([`RECORD_COMES`]). Nothing acknowledges
+//! it: the host is there soon, or the player is passed on.
 //!
 //! A [`LinkRecord`] is 73 bytes.
 //!
@@ -46,7 +52,7 @@
 //! | 0 | `agent` [32] | the agent's static public key (until the snapshot has a stable `agent_id`) |
 //! | 32 | `pop` u16 | the holding PoP; must be the sender |
 //! | 34 | `role` u8 | 1 active, 2 standby (the agent's latest keepalive on that link) |
-//! | 35 | `flags` u8 | bit 0 usable, bit 1 withdrawn (the link is gone; delete the record) |
+//! | 35 | `flags` u8 | bit 0 usable, bit 1 withdrawn (the link is gone; delete the record), bit 2 the host comes to other PoPs when asked |
 //! | 36 | `epoch` u64 | the agent's `link_epoch` on that link |
 //! | 44 | `mtu` u16 | the link's inner MTU |
 //! | 46 | `version` u64 | the holder's counter for this record; receivers keep only the newest |
@@ -86,11 +92,16 @@ pub const TYPE_PLAYER_RELAY: u8 = 0x28;
 pub const TYPE_PLAYER_PASS: u8 = 0x29;
 /// `PlayersHere` type byte.
 pub const TYPE_PLAYERS_HERE: u8 = 0x2a;
+/// `Come` type byte.
+pub const TYPE_COME: u8 = 0x2b;
 
 /// [`LinkRecord`] flag: the holder can forward on this link now.
 pub const RECORD_USABLE: u8 = 1 << 0;
 /// [`LinkRecord`] flag: the link is gone; receivers delete the record.
 pub const RECORD_WITHDRAWN: u8 = 1 << 1;
+/// [`LinkRecord`] flag: the host connects to another PoP when the holder
+/// tells it to ([`MeshMessage::Come`]).
+pub const RECORD_COMES: u8 = 1 << 2;
 /// [`LinkRecord`] `world_flags` bit: the world is open.
 pub const WORLD_OPEN: u8 = 1 << 0;
 /// `RouteNack` flag: the replier's current record follows.
@@ -155,6 +166,8 @@ pub struct LinkRecord {
     pub term: u64,
     /// The world is open (`world_flags` bit 0).
     pub world_open: bool,
+    /// The host connects to another PoP when told to ([`RECORD_COMES`]).
+    pub comes: bool,
 }
 
 impl Sealed for LinkRecord {}
@@ -190,6 +203,7 @@ impl Record for LinkRecord {
             world,
             term,
             world_open: world_flags & WORLD_OPEN != 0,
+            comes: flags & RECORD_COMES != 0,
         })
     }
 
@@ -207,6 +221,9 @@ impl Record for LinkRecord {
         }
         if self.withdrawn {
             flags |= RECORD_WITHDRAWN;
+        }
+        if self.comes {
+            flags |= RECORD_COMES;
         }
         w.u8(flags)?;
         w.u64(self.epoch)?;
@@ -367,6 +384,16 @@ pub struct PlayersHere {
     pub players: u16,
 }
 
+/// `Come` body: a player of `tunnel` is at the sender, and its host may
+/// connect there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Come {
+    /// The host.
+    pub agent: [u8; 32],
+    /// The tunnel.
+    pub tunnel: u64,
+}
+
 /// A decoded mesh control message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MeshMessage<'a> {
@@ -415,6 +442,8 @@ pub enum MeshMessage<'a> {
     PlayerPass(PlayerPass),
     /// `0x2A`: players the receiver must count too.
     PlayersHere(PlayersHere),
+    /// `0x2B`: tell the host to connect to the sender.
+    Come(Come),
 }
 
 impl<'a> MeshMessage<'a> {
@@ -432,6 +461,7 @@ impl<'a> MeshMessage<'a> {
             Self::PlayerRelay(_) => TYPE_PLAYER_RELAY,
             Self::PlayerPass(_) => TYPE_PLAYER_PASS,
             Self::PlayersHere(_) => TYPE_PLAYERS_HERE,
+            Self::Come(_) => TYPE_COME,
         }
     }
 
@@ -449,6 +479,7 @@ impl<'a> MeshMessage<'a> {
             Self::PlayerRelay(p) => RELAY_FIXED + p.samples.encoded_len(),
             Self::PlayerPass(_) => PASS_LEN,
             Self::PlayersHere(_) => 8 + 2,
+            Self::Come(_) => 32 + 8,
         }
     }
 
@@ -528,6 +559,7 @@ impl<'a> MeshMessage<'a> {
                 tunnel: r.u64()?,
                 players: r.u16()?,
             }),
+            TYPE_COME => Self::Come(Come { agent: r.array()?, tunnel: r.u64()? }),
             _ => return Ok(None),
         }))
     }
@@ -606,6 +638,10 @@ impl<'a> MeshMessage<'a> {
                 w.u64(p.tunnel)?;
                 w.u16(p.players)?;
             }
+            Self::Come(c) => {
+                w.put(&c.agent)?;
+                w.u64(c.tunnel)?;
+            }
         }
         Ok(w.pos())
     }
@@ -657,6 +693,7 @@ mod tests {
             world: if n == 4 { 0x0102_0304_0506_0708 } else { 0 },
             term: if n == 4 { 9 } else { 0 },
             world_open: n == 4,
+            comes: n == 2,
         }
     }
 
@@ -719,6 +756,7 @@ mod tests {
                 player: SocketAddrV4::new(Ipv4Addr::new(198, 51, 100, 18), 43000),
             }),
             MeshMessage::PlayersHere(PlayersHere { tunnel: 42, players: 7 }),
+            MeshMessage::Come(Come { agent: [7; 32], tunnel: 42 }),
         ]
     }
 
@@ -782,9 +820,9 @@ mod tests {
 
     #[test]
     fn unknown_mesh_types_are_ignored_not_errors() {
-        // 0x28 to 0x2a were unknown at first, and decoded to `None` like
+        // 0x28 to 0x2b were unknown at first, and decoded to `None` like
         // these do now: an older daemon ignores them.
-        for t in 0x2b..=0x3f {
+        for t in 0x2c..=0x3f {
             assert_eq!(
                 MeshMessage::decode(MeshFrame {
                     msg_type: t,
