@@ -51,8 +51,8 @@ pub const REPLACE_AFTER_MS: Ms = 15_000;
 const REPLACE_SPREAD_MS: u16 = 5_000;
 /// With nothing up for this long the agent reports itself isolated.
 pub const ISOLATED_AFTER_MS: Ms = 30_000;
-/// At start-up, wait this long for the preferred PoP before activating a
-/// less preferred one that came up first.
+/// At start-up, wait this long for the preferred PoP after a less preferred
+/// one came up, before activating that one.
 pub const STARTUP_GRACE_MS: Ms = 3_000;
 /// Re-measure candidates this often.
 pub const REMEASURE_MS: Ms = 300_000;
@@ -64,12 +64,6 @@ pub const STATUS_EVERY_MS: Ms = 30_000;
 /// A silent active link is given up after this many times its dead-after time
 /// (3 s) for a standby that answers only now and then.
 const GIVE_UP_AFTER: Ms = 4;
-
-/// Whether `cand` is clearly better than `cur` (both smoothed RTTs in µs):
-/// at least 20% plus 5 ms lower.
-pub fn clearly_better(cand_us: u32, cur_us: u32) -> bool {
-    u64::from(cand_us) * 5 / 4 + 5_000 < u64::from(cur_us)
-}
 
 /// Hysteresis for moving the active link: tracks since when a candidate
 /// has been continuously better.
@@ -721,6 +715,17 @@ impl LinkManager {
         s.link.is_up() && !s.link.draining()
     }
 
+    /// Whether the players of the link `cur`, which works, may move to `s`.
+    fn may_replace(&self, s: &Slot, cur: SlotId, now: Ms) -> bool {
+        let Some(c) = self.slot(cur).filter(|c| c.id != s.id) else { return false };
+        let draining = |s: &Slot| self.candidates.get(s.cand).and_then(|c| c.score).is_some_and(|x| x.draining);
+        !self.held(s.cand, now)
+            && self.rank(s.cand) <= self.rank(c.cand)
+            && (!draining(s) || draining(c))
+            // PoPs given by hand are in the order they are wanted.
+            && (self.selection == Selection::Measured || s.cand < c.cand)
+    }
+
     /// The link to use when all that are up are draining.
     fn last_resort(&self) -> Option<SlotId> {
         self.active
@@ -730,14 +735,18 @@ impl LinkManager {
 
     fn choose_active(&mut self, now: Ms, wall_ms: u64) {
         let cur = self.active.and_then(|a| self.slot(a)).filter(|s| self.usable(s)).map(|s| s.id);
-        let mut ranked: Vec<&Slot> = self.slots.iter().filter(|s| self.usable(s)).collect();
+        // One that works is only left for what the links themselves measure:
+        // they ping all the time.
+        let mut ranked: Vec<&Slot> =
+            self.slots.iter().filter(|s| self.usable(s) && cur.is_none_or(|c| self.may_replace(s, c, now))).collect();
         ranked.sort_by_key(|s| (self.held(s.cand, now), self.preference(s)));
         let best = ranked.first().map(|s| s.id).or_else(|| if cur.is_none() { self.last_resort() } else { None });
         match (cur, best) {
             // Draining, and still all there is.
             (None, Some(b)) if self.active == Some(b) => {}
             (None, Some(b)) => {
-                if !self.ever_active && now.saturating_sub(self.started) < STARTUP_GRACE_MS {
+                let up_for = self.slot(b).and_then(|s| s.link.up_for(now)).map_or(0, |d| d.as_millis() as Ms);
+                if !self.ever_active && up_for < STARTUP_GRACE_MS {
                     // The most preferred link may still be handshaking.
                     let preferred_pending = self
                         .slots
@@ -753,21 +762,16 @@ impl LinkManager {
                 }
                 self.activate(now, wall_ms, b);
             }
-            (Some(c), Some(b)) if b != c => {
+            (Some(c), Some(b)) => {
                 let (Some(cs), Some(bs)) = (self.slot(c), self.slot(b)) else { return };
                 let better = match self.rank(bs.cand).cmp(&self.rank(cs.cand)) {
                     Ordering::Less => true,
                     Ordering::Greater => false,
-                    Ordering::Equal => match (bs.link.srtt_us(), cs.link.srtt_us()) {
-                        (Some(x), Some(y)) => clearly_better(x, y),
-                        _ => false,
-                    },
+                    Ordering::Equal => bs.link.recent().clearly_better_than(cs.link.recent()),
                 };
                 let chosen = self.choice_pending && self.rank(bs.cand) < self.rank(cs.cand);
                 let settled = bs.link.up_for(now).is_some_and(|d| d.as_millis() as Ms >= HOLD_DOWN_MS);
-                let held = self.held(bs.cand, now);
-                let cand = (better && !held).then_some(b);
-                if self.hysteresis.observe(now, cand) && settled || chosen && !held {
+                if self.hysteresis.observe(now, better.then_some(b)) && settled || chosen {
                     tracing::info!(chosen, "moving to a better PoP");
                     self.activate(now, wall_ms, b);
                 }
@@ -995,6 +999,8 @@ mod tests {
         pops: Vec<MiniPop>,
         silent: Vec<bool>,
         rtt: Vec<Ms>,
+        /// What an unsteady line adds to an answer of PoP n.
+        slow: Box<dyn FnMut(usize) -> Ms>,
         mgr: LinkManager,
         addr_of: HashMap<SlotId, usize>,
         opened: usize,
@@ -1028,7 +1034,7 @@ mod tests {
                 })
                 .collect();
             let mgr = LinkManager::new(Selection::Direct, cands, 0);
-            Self { h, silent: vec![false; n], rtt: vec![0; n], pops, mgr, addr_of: HashMap::new(), opened: 0, sent: 0, downs: Vec::new() }
+            Self { h, silent: vec![false; n], rtt: vec![0; n], slow: Box::new(|_| 0), pops, mgr, addr_of: HashMap::new(), opened: 0, sent: 0, downs: Vec::new() }
         }
 
         fn step(&mut self, dt: Ms) {
@@ -1059,7 +1065,8 @@ mod tests {
                 for (addr, ping) in self.mgr.take_measure_out() {
                     let p = usize::from(addr.port() - 7000);
                     if !self.silent[p] {
-                        self.mgr.on_measure_datagram(self.h.now + self.rtt[p], &pong(&ping, p as u16 + 1));
+                        let now = self.h.now + self.rtt[p] + (self.slow)(p);
+                        self.mgr.on_measure_datagram(now, &pong(&ping, p as u16 + 1));
                     }
                 }
                 let out = self.mgr.take_outgoing();
@@ -1075,7 +1082,7 @@ mod tests {
                     let agent = self.h.me.public();
                     let replies = self.pops[p].handle(&mut self.h.rng, &agent, &pkt);
                     for r in replies {
-                        let now = self.h.now + self.rtt[p];
+                        let now = self.h.now + self.rtt[p] + (self.slow)(p);
                         let mut ctx = self.h.ctx();
                         self.mgr.on_datagram(now, &mut ctx, id, &r);
                     }
@@ -1230,8 +1237,6 @@ mod tests {
         assert!(!h.observe(0, c));
         assert!(!h.observe(SUSTAIN_MS - 1, c));
         assert!(h.observe(SUSTAIN_MS, c));
-        assert!(clearly_better(10_000, 30_000));
-        assert!(!clearly_better(20_000, 25_000));
     }
 
     #[test]
@@ -1344,6 +1349,71 @@ mod tests {
             w.step(500);
             assert!(w.h.now - start < SUSTAIN_MS + 15_000);
         }
+    }
+
+    /// Adds up to 200 ms to two of three answers of the PoPs `at` picks.
+    fn unsteady(at: fn(usize) -> bool) -> Box<dyn FnMut(usize) -> Ms> {
+        let mut x = 1u64;
+        Box::new(move |p| {
+            x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            let r = x >> 40;
+            if at(p) && !r.is_multiple_of(3) { r / 3 % 200 } else { 0 }
+        })
+    }
+
+    #[test]
+    fn an_unsteady_line_still_moves_to_the_closer_pop() {
+        let mut w = measured(&[("", Some(150)), ("", Some(110))]);
+        assert_eq!(w.active_pop(), Some(2));
+        w.rtt = vec![60, 110];
+        w.slow = unsteady(|_| true);
+        run(&mut w, 240);
+        assert_eq!(w.active_pop(), Some(1));
+        let epoch = w.mgr.epoch();
+        run(&mut w, 1_800);
+        assert_eq!(w.mgr.epoch(), epoch, "moved once, and it stays");
+    }
+
+    /// Two PoPs are congested, and a third, farther one is clean.
+    #[test]
+    fn congested_pops_are_left_and_returned_to() {
+        let mut w = measured(&[("", Some(60)), ("", Some(70)), ("", Some(110))]);
+        assert_eq!(w.active_pop(), Some(1));
+        w.rtt = vec![60, 70, 110];
+        w.slow = Box::new(|p| if p < 2 { 150 } else { 0 });
+        w.mgr.next_round = w.h.now;
+        run(&mut w, 400);
+        assert_eq!(w.active_pop(), Some(3));
+        w.slow = Box::new(|_| 0);
+        run(&mut w, 500);
+        assert_eq!(w.active_pop(), Some(1));
+    }
+
+    #[test]
+    fn one_very_slow_answer_moves_nothing() {
+        let mut w = measured(&[("", Some(40)), ("", Some(50))]);
+        w.rtt = vec![40, 50];
+        run(&mut w, 100);
+        let epoch = w.mgr.epoch();
+        let mut left = 2;
+        w.slow = Box::new(move |p| if p == 0 && left > 0 { left -= 1; 900 } else { 0 });
+        run(&mut w, 200);
+        assert_eq!(w.mgr.epoch(), epoch);
+    }
+
+    /// However late the first one is up.
+    #[test]
+    fn start_up_waits_for_the_closest_after_another_is_up() {
+        let mut w = World::new(2);
+        w.silent = vec![true; 2];
+        run(&mut w, 60);
+        w.silent[1] = false;
+        while !w.mgr.slots().iter().any(|s| s.link.is_up()) {
+            w.step(50);
+        }
+        assert_eq!(w.active_pop(), None);
+        run(&mut w, 4);
+        assert_eq!(w.active_pop(), Some(2), "but not for long");
     }
 
     #[test]

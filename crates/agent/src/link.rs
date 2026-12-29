@@ -355,6 +355,48 @@ pub struct Counters {
     pub drops: std::collections::BTreeMap<Drop, u64>,
 }
 
+/// The round trips of the last half minute, to compare two links by. One a
+/// second counts, because the active link is asked more often.
+#[derive(Clone, Debug, Default)]
+pub struct RecentRtt {
+    us: VecDeque<u32>,
+    last: Ms,
+}
+
+impl RecentRtt {
+    const KEPT: usize = 30;
+    const EVERY_MS: Ms = 1_000;
+    /// One very slow answer counts for no more than this over the quickest.
+    const SLOWEST_US: u32 = 500_000;
+
+    fn add(&mut self, now: Ms, us: u32) {
+        if !self.us.is_empty() && now.saturating_sub(self.last) < Self::EVERY_MS {
+            return;
+        }
+        self.last = now;
+        self.us.truncate(Self::KEPT - 1);
+        self.us.push_front(us);
+    }
+
+    /// The quickest and the average.
+    fn measured(&self) -> Option<(u64, u64)> {
+        let quickest = *self.us.iter().min()?;
+        let most = quickest.saturating_add(Self::SLOWEST_US);
+        let sum: u64 = self.us.iter().map(|&us| u64::from(us.min(most))).sum();
+        Some((u64::from(quickest), sum / self.us.len() as u64))
+    }
+
+    /// Clearly quicker on average, which congestion and loss at a PoP show
+    /// in. How much is clear goes by the quickest answer, the distance: an
+    /// unsteady line makes both averages high.
+    pub fn clearly_better_than(&self, other: &Self) -> bool {
+        match (self.measured(), other.measured()) {
+            (Some((quickest, average)), Some((_, theirs))) => average + quickest / 4 + 5_000 < theirs,
+            _ => false,
+        }
+    }
+}
+
 pub struct Link {
     pub target: PopTarget,
     state: State,
@@ -380,6 +422,7 @@ pub struct Link {
     srtt_us: Option<u32>,
     /// RTT variation (RFC 6298), from the same samples as `srtt_us`.
     rttvar_us: Option<u32>,
+    recent: RecentRtt,
     loss: KeepaliveLoss,
     inner_mtu: u16,
     mtu_default: u16,
@@ -426,6 +469,7 @@ impl Link {
             ping: None,
             srtt_us: None,
             rttvar_us: None,
+            recent: RecentRtt::default(),
             loss: KeepaliveLoss::default(),
             inner_mtu: mtu::DEFAULT_INNER_MTU,
             mtu_default: mtu::DEFAULT_INNER_MTU,
@@ -463,6 +507,11 @@ impl Link {
 
     pub fn srtt_us(&self) -> Option<u32> {
         self.srtt_us
+    }
+
+    /// The round trips to compare this link by.
+    pub fn recent(&self) -> &RecentRtt {
+        &self.recent
     }
 
     pub fn rttvar_us(&self) -> Option<u32> {
@@ -1109,6 +1158,7 @@ impl Link {
                 if !rekey {
                     self.state = State::Up;
                     self.up_since = Some(now);
+                    self.recent = RecentRtt::default();
                     self.down_since = None;
                     self.backoff.reset();
                     self.inner_mtu = self.mtu_default;
@@ -1171,6 +1221,7 @@ impl Link {
                             c.answered = true;
                         }
                     }
+                    self.recent.add(now, sample);
                     // RFC 6298 2.2 and 2.3: RTTVAR before SRTT, from the
                     // old SRTT.
                     self.rttvar_us = Some(match (self.srtt_us, self.rttvar_us) {

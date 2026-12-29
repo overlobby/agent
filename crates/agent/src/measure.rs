@@ -12,12 +12,9 @@ use overlobby_proto::rand::SecureRandom;
 
 use crate::time::Ms;
 
-pub const PINGS_PER_ROUND: u32 = 3;
-const SPACING_MS: Ms = 300;
+pub const PINGS_PER_ROUND: u32 = 10;
+const SPACING_MS: Ms = 100;
 const WAIT_MS: Ms = 1_000;
-/// Score penalty per percent of loss, in milliseconds (the constant
-/// is a starting point).
-pub const LOSS_PENALTY_MS_PER_PERCENT: u32 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Score {
@@ -27,9 +24,10 @@ pub struct Score {
 }
 
 impl Score {
-    /// Lower is better. Draining PoPs sort last.
+    /// Lower is better. One lost ping of ten is chance and adds 5 ms; losing
+    /// half of them adds 125. Draining PoPs sort last.
     pub fn value(&self) -> u32 {
-        let base = self.rtt_ms.saturating_add(self.loss_percent.saturating_mul(LOSS_PENALTY_MS_PER_PERCENT));
+        let base = self.rtt_ms.saturating_add(self.loss_percent.saturating_mul(self.loss_percent) / 20);
         if self.draining {
             base.saturating_add(1_000_000)
         } else {
@@ -186,7 +184,7 @@ mod tests {
             }
             t += 10;
         }
-        assert_eq!(sent.len(), 6);
+        assert_eq!(sent.len(), 2 * PINGS_PER_ROUND as usize);
         // Pop 1 answers every ping in 20 ms; pop 2 answers one in 5 ms.
         let mut r = Round::new(0, &[Some(1), Some(2)]);
         let mut answered2 = false;
@@ -205,8 +203,16 @@ mod tests {
         assert_eq!(s[0].unwrap().rtt_ms, 20);
         assert_eq!(s[0].unwrap().loss_percent, 0);
         let s2 = s[1].unwrap();
-        assert_eq!((s2.rtt_ms, s2.loss_percent), (5, 66));
+        assert_eq!((s2.rtt_ms, s2.loss_percent), (5, 90));
         assert!(s[0].unwrap().value() < s2.value(), "loss outweighs a small RTT gain");
+    }
+
+    /// One lost ping made a PoP 60 ms away look farther than one at 110.
+    #[test]
+    fn one_lost_ping_is_chance() {
+        let score = |rtt_ms, loss_percent| Score { rtt_ms, loss_percent, draining: false }.value();
+        assert!(score(60, 10) < score(110, 0));
+        assert!(score(60, 50) > score(110, 0));
     }
 
     #[test]
